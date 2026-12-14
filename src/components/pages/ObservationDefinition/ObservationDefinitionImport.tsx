@@ -1,4 +1,4 @@
-import { AlertCircle, Database, Upload } from "lucide-react";
+import { AlertCircle, Upload } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import { ImportFlow } from "@/components/imports";
@@ -35,7 +35,6 @@ interface ObservationDefinitionImportNewProps {
 
 type ActiveView =
   | { kind: "upload" }
-  | { kind: "master-select" }
   | { kind: "import"; processedRows: ProcessedRow<ObservationDefinitionRow>[] };
 
 /**
@@ -223,12 +222,36 @@ export default function ObservationDefinitionImportNew({
     [disableManualUpload],
   );
 
+  const handleMasterFilesSelected = useCallback(
+    (selectedFiles: { csvText: string }[]) => {
+      const pair = detectCsvPair(selectedFiles.map((f) => f.csvText));
+
+      // Fall back gracefully if detection fails
+      const defsCsvText = pair?.defsCsvText ?? selectedFiles[0]?.csvText ?? "";
+      const compCsvText = pair?.compCsvText ?? selectedFiles[1]?.csvText ?? "";
+
+      setActiveView({
+        kind: "import",
+        processedRows: parseMasterCsvToRows(defsCsvText, compCsvText),
+      });
+    },
+    [],
+  );
+
   // ─── Upload Screen ────────────────────────────────────────────────
   if (activeView.kind === "upload") {
     return (
-      <div className="max-w-5xl mx-auto grid gap-6 md:grid-cols-2 items-start">
+      <div className="flex flex-col gap-6">
+        {repoFileAvailable && (
+          <MasterDataFileSelector
+            title="Observation Definitions"
+            files={files["observation-definition"]}
+            selectCount={2}
+            onFilesSelected={handleMasterFilesSelected}
+          />
+        )}
         {/* CSV Upload Card */}
-        <Card className="h-full">
+        <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Upload className="h-5 w-5" />
@@ -307,76 +330,7 @@ export default function ObservationDefinitionImportNew({
             )}
           </CardContent>
         </Card>
-
-        {/* Master Data Card */}
-        <Card className="h-full flex flex-col">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Database className="h-5 w-5" />
-              Import Observation Definitions from dataset
-            </CardTitle>
-            <CardDescription>
-              Import data for Observation Definitions from available master
-              dataset.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4 flex-1">
-            <div className="rounded-lg border border-border px-6 py-8 text-center">
-              <div className="flex flex-col items-center gap-4">
-                <Database className="h-12 w-12 text-muted-foreground" />
-                {repoFileAvailable ? (
-                  <>
-                    <p className="text-lg font-medium text-muted-foreground">
-                      Upload from master dataset
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      A bundled dataset is available in this build.
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setActiveView({ kind: "master-select" })}
-                    >
-                      Import Master Data
-                    </Button>
-                  </>
-                ) : (
-                  <p className="text-muted-foreground text-sm">
-                    No bundled dataset was detected for this build. Upload a CSV
-                    file to import manually.
-                  </p>
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
       </div>
-    );
-  }
-
-  // ─── Master File Selector ─────────────────────────────────────────
-  if (activeView.kind === "master-select") {
-    return (
-      <MasterDataFileSelector
-        title="Observation Definitions"
-        files={files["observation-definition"]}
-        selectCount={2}
-        onFilesSelected={(selectedFiles) => {
-          const pair = detectCsvPair(selectedFiles.map((f) => f.csvText));
-
-          // Fall back gracefully if detection fails
-          const defsCsvText =
-            pair?.defsCsvText ?? selectedFiles[0]?.csvText ?? "";
-          const compCsvText =
-            pair?.compCsvText ?? selectedFiles[1]?.csvText ?? "";
-
-          setActiveView({
-            kind: "import",
-            processedRows: parseMasterCsvToRows(defsCsvText, compCsvText),
-          });
-        }}
-        onBack={handleBack}
-      />
     );
   }
 

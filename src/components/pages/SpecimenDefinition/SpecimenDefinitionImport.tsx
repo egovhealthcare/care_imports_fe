@@ -1,4 +1,3 @@
-import { Database } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import { HttpError, request } from "@/apis/request";
@@ -20,14 +19,6 @@ import {
   type SpecimenDefinitionRow,
 } from "@/components/pages/SpecimenDefinition/utils";
 import MasterDataFileSelector from "@/components/shared/MasterDataFileSelector";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { disableOverride } from "@/config";
 import { useMasterDataAvailability } from "@/hooks/useMasterDataAvailability";
 import type { ImportConfig, ProcessedRow } from "@/internalTypes/importConfig";
@@ -41,7 +32,6 @@ interface SpecimenDefinitionImportNewProps {
 type ActiveView =
   | { kind: "upload" }
   | { kind: "csv-flow" }
-  | { kind: "master-select" }
   | {
       kind: "master-import";
       processedRows: ProcessedRow<SpecimenDefinitionRow>[];
@@ -166,17 +156,17 @@ export default function SpecimenDefinitionImportNew({
     setActiveView({ kind: "master-import", processedRows: rows });
   }, []);
 
-  // ─── Upload Screen ─────────────────────────────────────────────────
+  // ─── Upload Screen: dataset first (when present), then CSV ─────────
   if (activeView.kind === "upload" || activeView.kind === "csv-flow") {
-    const showGrid = activeView.kind === "upload";
     return (
-      <div
-        className={
-          showGrid
-            ? "max-w-5xl mx-auto grid gap-6 md:grid-cols-2 items-start"
-            : ""
-        }
-      >
+      <div className="flex flex-col gap-6">
+        {activeView.kind === "upload" && hasMasterFiles && (
+          <MasterDataFileSelector
+            title="Specimen Definitions"
+            files={files["specimen-definition"]}
+            onFileSelected={(csvText) => handleMasterCsvText(csvText)}
+          />
+        )}
         <ImportFlow
           config={csvImportConfig}
           disableUpload={disableManualUpload}
@@ -185,67 +175,7 @@ export default function SpecimenDefinitionImportNew({
             setActiveView({ kind: step === "upload" ? "upload" : "csv-flow" })
           }
         />
-        {/* Master Data Card */}
-        {showGrid && (
-          <Card className="h-full flex flex-col">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Database className="h-5 w-5" />
-                Import Specimen Definitions from dataset
-              </CardTitle>
-              <CardDescription>
-                Import data for Specimen Definitions from available master
-                dataset.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-row gap-4 flex-1">
-              <div className="rounded-lg border border-border px-6 py-12 text-center w-full flex flex-col items-center justify-between">
-                <div className="flex flex-col items-center gap-4 flex-1 justify-center">
-                  <Database className="h-12 w-12 text-muted-foreground" />
-                  {hasMasterFiles ? (
-                    <>
-                      <p className="text-lg font-medium text-muted-foreground">
-                        Upload from master dataset
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        A bundled dataset is available in this build.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-muted-foreground text-sm">
-                      No bundled dataset was detected for this build. Upload a
-                      CSV file to import manually.
-                    </p>
-                  )}
-                </div>
-                {hasMasterFiles && (
-                  <div className="mt-4">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setActiveView({ kind: "master-select" })}
-                    >
-                      Import Master Data
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
       </div>
-    );
-  }
-
-  // ─── Master File Selector ─────────────────────────────────────────
-  if (activeView.kind === "master-select") {
-    return (
-      <MasterDataFileSelector
-        title="Specimen Definitions"
-        files={files["specimen-definition"]}
-        onFileSelected={(csvText) => handleMasterCsvText(csvText)}
-        onBack={handleBack}
-      />
     );
   }
 

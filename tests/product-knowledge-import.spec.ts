@@ -11,7 +11,6 @@ import {
   pickCategory,
 } from "./helpers/import-flow";
 import {
-  clickMasterDataBack,
   isMasterDataAvailable,
   openMasterDataSelector,
   selectFirstMasterFile,
@@ -400,14 +399,15 @@ test.describe("Product Knowledge Import", () => {
 
   // ─── Master Data Path ───────────────────────────────────────────
 
-  test("should show master data selector and navigate back", async ({
+  test("should list master data files on the upload screen", async ({
     page,
   }) => {
     const available = await isMasterDataAvailable(page);
     if (available) {
-      await openMasterDataSelector(page);
-      await expect(page.getByText(/select a master data file/i)).toBeVisible();
-      await clickMasterDataBack(page);
+      await expect(
+        page.locator("button").filter({ hasText: /\.csv\b/ }).first(),
+      ).toBeVisible();
+      // Manual CSV upload stays available below the dataset card
       await expect(
         page.getByText(/import product knowledge from csv/i),
       ).toBeVisible();
