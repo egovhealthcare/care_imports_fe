@@ -79,7 +79,12 @@ export default function ExportsLayout({
     : children;
 
   return (
-    <SideNavLayout title="Exports" groups={NAV_GROUPS} activeId={activeTab}>
+    <SideNavLayout
+      title="Exports"
+      groups={NAV_GROUPS}
+      activeId={activeTab}
+      numbered
+    >
       {showFacility && (
         <FacilitySelector
           value={selectedFacilityId}
