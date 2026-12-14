@@ -1,6 +1,10 @@
 import React from "react";
 
-import { exportPath, importPath } from "@/components/pages/dataPaths";
+import {
+  exportPath,
+  importPath,
+  RESOURCE_ICONS,
+} from "@/components/pages/dataPaths";
 import FacilitySelector from "@/components/shared/FacilitySelector";
 import SideNavLayout, {
   type SideNavGroup,
@@ -28,6 +32,7 @@ const item = (id: ExportTabId, label: string) => ({
   id,
   label,
   href: exportPath(id),
+  icon: RESOURCE_ICONS[id],
 });
 
 /** Same grouping as the imports nav. */
@@ -93,7 +98,6 @@ export default function ExportsLayout({
       title="Data"
       groups={NAV_GROUPS}
       activeId={activeTab}
-      numbered
       modes={modes}
     >
       {showFacility && (

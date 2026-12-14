@@ -1,7 +1,11 @@
 import { Database } from "lucide-react";
 import React from "react";
 
-import { exportPath, importPath } from "@/components/pages/dataPaths";
+import {
+  exportPath,
+  importPath,
+  RESOURCE_ICONS,
+} from "@/components/pages/dataPaths";
 import { EXPORT_TAB_IDS } from "@/components/pages/exports/ExportsLayout";
 import FacilitySelector from "@/components/shared/FacilitySelector";
 import SideNavLayout from "@/components/shared/SideNavLayout";
@@ -108,6 +112,7 @@ export default function ImportsLayout({
       id: item.id,
       label: item.label,
       href: importPath(item.id),
+      icon: RESOURCE_ICONS[item.id],
       badge: item.datasetKey && availability[item.datasetKey] && (
         <Database className="size-3.5" aria-label="Master dataset available" />
       ),
@@ -125,7 +130,6 @@ export default function ImportsLayout({
       title="Data"
       groups={groups}
       activeId={activeTab}
-      numbered
       modes={modes}
     >
       {showFacility && (

@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import { Link, navigate } from "raviger";
 import type { ReactNode } from "react";
 
@@ -16,6 +17,7 @@ export interface SideNavItem {
   id: string;
   label: string;
   href: string;
+  icon?: LucideIcon;
   /** Small marker after the label, e.g. a dataset icon */
   badge?: ReactNode;
 }
@@ -35,8 +37,6 @@ interface SideNavLayoutProps {
   title: string;
   groups: SideNavGroup[];
   activeId: string;
-  /** Prefix items with their position, when the order is meant to be followed */
-  numbered?: boolean;
   /** Segmented switch above the nav, e.g. Import / Export */
   modes?: SideNavMode[];
   children: ReactNode;
@@ -72,16 +72,10 @@ export default function SideNavLayout({
   title,
   groups,
   activeId,
-  numbered = false,
   modes,
   children,
 }: SideNavLayoutProps) {
-  let position = 0;
-  const numberedGroups = groups.map((group) => ({
-    ...group,
-    items: group.items.map((item) => ({ ...item, position: ++position })),
-  }));
-  const allItems = numberedGroups.flatMap((group) => group.items);
+  const allItems = groups.flatMap((group) => group.items);
   const activeItem = allItems.find((item) => item.id === activeId);
 
   return (
@@ -93,7 +87,7 @@ export default function SideNavLayout({
             <ModeSwitch modes={modes} />
           </div>
         )}
-        {numberedGroups.map((group) => (
+        {groups.map((group) => (
           <div key={group.label} className="mt-4">
             <h3 className="px-2 pb-1 text-xs text-muted-foreground">
               {group.label}
@@ -113,10 +107,8 @@ export default function SideNavLayout({
                           : "text-muted-foreground hover:bg-muted hover:text-foreground",
                       )}
                     >
-                      {numbered && (
-                        <span className="w-4 shrink-0 text-xs tabular-nums opacity-70">
-                          {item.position}
-                        </span>
+                      {item.icon && (
+                        <item.icon className="size-4 shrink-0" aria-hidden />
                       )}
                       <span className="truncate">{item.label}</span>
                       {item.badge && (
@@ -147,12 +139,11 @@ export default function SideNavLayout({
               <SelectValue>{activeItem?.label}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {numberedGroups.map((group) => (
+              {groups.map((group) => (
                 <SelectGroup key={group.label}>
                   <SelectLabel>{group.label}</SelectLabel>
                   {group.items.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
-                      {numbered ? `${item.position}. ` : ""}
                       {item.label}
                     </SelectItem>
                   ))}
