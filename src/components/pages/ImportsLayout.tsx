@@ -1,20 +1,9 @@
+import { Database } from "lucide-react";
 import React, { useState } from "react";
 
-import { Database } from "lucide-react";
-import { Link, navigate } from "raviger";
-
 import FacilitySelector from "@/components/shared/FacilitySelector";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import SideNavLayout from "@/components/shared/SideNavLayout";
 import { useMasterDataAvailability } from "@/hooks/useMasterDataAvailability";
-import { cn } from "@/lib/utils";
 
 export type ImportTabId =
   | "users"
@@ -112,104 +101,38 @@ export default function ImportsLayout({
       )
     : children;
 
-  let step = 0;
-  const numbered = NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.map((item) => ({ ...item, step: ++step })),
+  const groups = NAV_GROUPS.map((group) => ({
+    label: group.label,
+    items: group.items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      href: importPath(item.id),
+      badge: item.datasetKey && availability[item.datasetKey] && (
+        <Database className="size-3.5" aria-label="Master dataset available" />
+      ),
+    })),
   }));
-  const activeLabel = numbered
-    .flatMap((group) => group.items)
-    .find((item) => item.id === activeTab)?.label;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8 md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8">
-      <nav aria-label="Imports" className="hidden md:block">
-        <h2 className="px-2 text-sm font-semibold text-foreground">Imports</h2>
-        {numbered.map((group) => (
-          <div key={group.label} className="mt-4">
-            <h3 className="px-2 pb-1 text-xs text-muted-foreground">
-              {group.label}
-            </h3>
-            <ul className="space-y-0.5">
-              {group.items.map((item) => {
-                const isActive = item.id === activeTab;
-                const hasDataset =
-                  item.datasetKey && availability[item.datasetKey];
-                return (
-                  <li key={item.id}>
-                    <Link
-                      href={importPath(item.id)}
-                      aria-current={isActive ? "page" : undefined}
-                      className={cn(
-                        "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-                        isActive
-                          ? "bg-primary/10 font-medium text-primary"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )}
-                    >
-                      <span className="w-4 shrink-0 text-xs tabular-nums opacity-70">
-                        {item.step}
-                      </span>
-                      <span className="truncate">{item.label}</span>
-                      {hasDataset && (
-                        <Database
-                          className="ml-auto size-3.5 shrink-0 opacity-70"
-                          aria-label="Master dataset available"
-                        />
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
-
-      <div className="min-w-0 space-y-6">
-        {/* Below md the side nav collapses into a grouped dropdown. */}
-        <div className="md:hidden">
-          <Select
-            value={activeTab}
-            onValueChange={(value) =>
-              navigate(importPath(value as ImportTabId))
-            }
-          >
-            <SelectTrigger className="w-full" aria-label="Import type">
-              <SelectValue>{activeLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {numbered.map((group) => (
-                <SelectGroup key={group.label}>
-                  <SelectLabel>{group.label}</SelectLabel>
-                  {group.items.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.step}. {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              ))}
-            </SelectContent>
-          </Select>
+    <SideNavLayout
+      title="Imports"
+      groups={groups}
+      activeId={activeTab}
+      numbered
+    >
+      {showFacility && (
+        <FacilitySelector
+          value={selectedFacilityId}
+          onSelect={setSelectedFacilityId}
+        />
+      )}
+      {!canRenderContent ? (
+        <div className="rounded-md border border-dashed border-border bg-background p-6 text-sm text-muted-foreground">
+          Select a facility to start importing data.
         </div>
-
-        {showFacility && (
-          <div className="space-y-1.5">
-            <FacilitySelector
-              value={selectedFacilityId}
-              onSelect={setSelectedFacilityId}
-            />
-          </div>
-        )}
-
-        {!canRenderContent ? (
-          <div className="rounded-md border border-dashed border-border bg-background p-6 text-sm text-muted-foreground">
-            Select a facility to start importing data.
-          </div>
-        ) : (
-          content
-        )}
-      </div>
-    </div>
+      ) : (
+        content
+      )}
+    </SideNavLayout>
   );
 }

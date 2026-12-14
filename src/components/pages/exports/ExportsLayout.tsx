@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 
 import FacilitySelector from "@/components/shared/FacilitySelector";
-import { NavTabs } from "@/components/ui/nav-tabs";
+import SideNavLayout, {
+  type SideNavGroup,
+} from "@/components/shared/SideNavLayout";
 
 export type ExportTabId =
   | "users"
@@ -20,58 +22,44 @@ interface ExportsLayoutProps {
   children: React.ReactNode;
 }
 
-const getTabConfig = () => [
+const exportPath = (id: ExportTabId) => `/admin/export/${id}`;
+
+const item = (id: ExportTabId, label: string) => ({
+  id,
+  label,
+  href: exportPath(id),
+});
+
+/** Same grouping as the imports nav. */
+const NAV_GROUPS: SideNavGroup[] = [
   {
-    id: "users" as const,
-    label: "Users",
-    path: "/admin/export/users",
+    label: "Instance",
+    items: [
+      item("users", "Users"),
+      item("valuesets", "Value sets"),
+      item("product-knowledge", "Product knowledge"),
+    ],
   },
   {
-    id: "departments" as const,
-    label: "Departments",
-    path: "/admin/export/departments",
+    label: "Facility setup",
+    items: [item("departments", "Departments"), item("locations", "Locations")],
   },
   {
-    id: "locations" as const,
-    label: "Locations",
-    path: "/admin/export/locations",
-  },
-  {
-    id: "charge-item-definition" as const,
-    label: "Charge Item Definitions",
-    path: "/admin/export/charge-item-definition",
-  },
-  {
-    id: "product-knowledge" as const,
-    label: "Product Knowledge",
-    path: "/admin/export/product-knowledge",
-  },
-  {
-    id: "product" as const,
-    label: "Products",
-    path: "/admin/export/product",
-  },
-  {
-    id: "specimen-definitions" as const,
-    label: "Specimen Definitions",
-    path: "/admin/export/specimen-definitions",
-  },
-  {
-    id: "observation-definition" as const,
-    label: "Observation Definitions",
-    path: "/admin/export/observation-definition",
-  },
-  {
-    id: "activity-definition" as const,
-    label: "Activity Definitions",
-    path: "/admin/export/activity-definition",
-  },
-  {
-    id: "valuesets" as const,
-    label: "Value Sets",
-    path: "/admin/export/valuesets",
+    label: "Catalog",
+    items: [
+      item("charge-item-definition", "Charge item definitions"),
+      item("specimen-definitions", "Specimen definitions"),
+      item("observation-definition", "Observation definitions"),
+      item("activity-definition", "Activity definitions"),
+      item("product", "Products"),
+    ],
   },
 ];
+
+/** Exports that never use a facility, so the selector is hidden. */
+const NO_FACILITY_TABS: ExportTabId[] = ["users", "valuesets"];
+/** Exports that work with or without a facility. */
+const OPTIONAL_FACILITY_TABS: ExportTabId[] = ["product-knowledge"];
 
 export default function ExportsLayout({
   activeTab,
@@ -79,11 +67,9 @@ export default function ExportsLayout({
 }: ExportsLayoutProps) {
   const [selectedFacilityId, setSelectedFacilityId] = useState<string>("");
 
-  const tabs = getTabConfig();
+  const showFacility = !NO_FACILITY_TABS.includes(activeTab);
   const requiresFacility =
-    activeTab !== "users" &&
-    activeTab !== "valuesets" &&
-    activeTab !== "product-knowledge";
+    showFacility && !OPTIONAL_FACILITY_TABS.includes(activeTab);
   const canRenderContent = !requiresFacility || Boolean(selectedFacilityId);
   const content = React.isValidElement(children)
     ? React.cloneElement(
@@ -93,33 +79,20 @@ export default function ExportsLayout({
     : children;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8">
-      <div>
-        <div className="px-6 pt-4 space-y-4">
-          <FacilitySelector
-            value={selectedFacilityId}
-            onSelect={setSelectedFacilityId}
-          />
-          <NavTabs
-            tabs={tabs.map((tab) => ({
-              key: tab.id,
-              label: tab.label,
-              href: tab.path,
-            }))}
-            currentTab={activeTab}
-          />
+    <SideNavLayout title="Exports" groups={NAV_GROUPS} activeId={activeTab}>
+      {showFacility && (
+        <FacilitySelector
+          value={selectedFacilityId}
+          onSelect={setSelectedFacilityId}
+        />
+      )}
+      {!canRenderContent ? (
+        <div className="rounded-md border border-dashed border-border bg-background p-6 text-sm text-muted-foreground">
+          Select a facility to start exporting data.
         </div>
-
-        <div className="px-6 py-6">
-          {!canRenderContent ? (
-            <div className="rounded-md border border-dashed border-border bg-background p-6 text-sm text-muted-foreground">
-              Select a facility to start exporting data.
-            </div>
-          ) : (
-            content
-          )}
-        </div>
-      </div>
-    </div>
+      ) : (
+        content
+      )}
+    </SideNavLayout>
   );
 }
