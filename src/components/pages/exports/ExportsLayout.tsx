@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React from "react";
 
+import { exportPath, importPath } from "@/components/pages/dataPaths";
 import FacilitySelector from "@/components/shared/FacilitySelector";
 import SideNavLayout, {
   type SideNavGroup,
 } from "@/components/shared/SideNavLayout";
+import { useSelectedFacility } from "@/hooks/useSelectedFacility";
 
 export type ExportTabId =
   | "users"
@@ -21,8 +23,6 @@ interface ExportsLayoutProps {
   activeTab: ExportTabId;
   children: React.ReactNode;
 }
-
-const exportPath = (id: ExportTabId) => `/admin/export/${id}`;
 
 const item = (id: ExportTabId, label: string) => ({
   id,
@@ -56,6 +56,10 @@ const NAV_GROUPS: SideNavGroup[] = [
   },
 ];
 
+export const EXPORT_TAB_IDS = NAV_GROUPS.flatMap((group) =>
+  group.items.map((item) => item.id as ExportTabId),
+);
+
 /** Exports that never use a facility, so the selector is hidden. */
 const NO_FACILITY_TABS: ExportTabId[] = ["users", "valuesets"];
 /** Exports that work with or without a facility. */
@@ -65,7 +69,7 @@ export default function ExportsLayout({
   activeTab,
   children,
 }: ExportsLayoutProps) {
-  const [selectedFacilityId, setSelectedFacilityId] = useState<string>("");
+  const [selectedFacilityId, setSelectedFacilityId] = useSelectedFacility();
 
   const showFacility = !NO_FACILITY_TABS.includes(activeTab);
   const requiresFacility =
@@ -78,12 +82,19 @@ export default function ExportsLayout({
       )
     : children;
 
+  const modes = [
+    // Every exportable resource can also be imported
+    { label: "Import", href: importPath(activeTab), active: false },
+    { label: "Export", href: exportPath(activeTab), active: true },
+  ];
+
   return (
     <SideNavLayout
-      title="Exports"
+      title="Data"
       groups={NAV_GROUPS}
       activeId={activeTab}
       numbered
+      modes={modes}
     >
       {showFacility && (
         <FacilitySelector

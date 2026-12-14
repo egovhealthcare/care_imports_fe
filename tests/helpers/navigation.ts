@@ -22,7 +22,7 @@ export async function goToImport(
   tab: ImportTab,
   options?: { facilityName?: string; disableFacilitySelect?: boolean },
 ) {
-  await page.goto(`/admin/import/${tab}`);
+  await page.goto(`/admin/data/import/${tab}`);
 
   let reloadAttempts = 5;
   while (reloadAttempts > 0) {

@@ -20,6 +20,12 @@ export interface SideNavItem {
   badge?: ReactNode;
 }
 
+export interface SideNavMode {
+  label: string;
+  href: string;
+  active: boolean;
+}
+
 export interface SideNavGroup {
   label: string;
   items: SideNavItem[];
@@ -31,7 +37,31 @@ interface SideNavLayoutProps {
   activeId: string;
   /** Prefix items with their position, when the order is meant to be followed */
   numbered?: boolean;
+  /** Segmented switch above the nav, e.g. Import / Export */
+  modes?: SideNavMode[];
   children: ReactNode;
+}
+
+function ModeSwitch({ modes }: { modes: SideNavMode[] }) {
+  return (
+    <div className="flex gap-0.5 rounded-md bg-muted p-0.5">
+      {modes.map((mode) => (
+        <Link
+          key={mode.label}
+          href={mode.href}
+          aria-current={mode.active ? "page" : undefined}
+          className={cn(
+            "flex-1 rounded-[calc(var(--radius-md)-2px)] px-2 py-1 text-center text-sm transition-colors",
+            mode.active
+              ? "bg-background font-medium text-foreground shadow-xs"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {mode.label}
+        </Link>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -43,6 +73,7 @@ export default function SideNavLayout({
   groups,
   activeId,
   numbered = false,
+  modes,
   children,
 }: SideNavLayoutProps) {
   let position = 0;
@@ -57,6 +88,11 @@ export default function SideNavLayout({
     <div className="mx-auto w-full max-w-6xl px-4 py-8 md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8">
       <nav aria-label={title} className="hidden md:block">
         <h2 className="px-2 text-sm font-semibold text-foreground">{title}</h2>
+        {modes && (
+          <div className="mt-3">
+            <ModeSwitch modes={modes} />
+          </div>
+        )}
         {numberedGroups.map((group) => (
           <div key={group.label} className="mt-4">
             <h3 className="px-2 pb-1 text-xs text-muted-foreground">
@@ -98,7 +134,8 @@ export default function SideNavLayout({
       </nav>
 
       <div className="min-w-0 space-y-6">
-        <div className="md:hidden">
+        <div className="space-y-3 md:hidden">
+          {modes && <ModeSwitch modes={modes} />}
           <Select
             value={activeId}
             onValueChange={(value) => {

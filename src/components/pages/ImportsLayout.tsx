@@ -1,9 +1,12 @@
 import { Database } from "lucide-react";
-import React, { useState } from "react";
+import React from "react";
 
+import { exportPath, importPath } from "@/components/pages/dataPaths";
+import { EXPORT_TAB_IDS } from "@/components/pages/exports/ExportsLayout";
 import FacilitySelector from "@/components/shared/FacilitySelector";
 import SideNavLayout from "@/components/shared/SideNavLayout";
 import { useMasterDataAvailability } from "@/hooks/useMasterDataAvailability";
+import { useSelectedFacility } from "@/hooks/useSelectedFacility";
 
 export type ImportTabId =
   | "users"
@@ -76,8 +79,6 @@ const NAV_GROUPS: { label: string; items: ImportNavItem[] }[] = [
   },
 ];
 
-const importPath = (id: ImportTabId) => `/admin/import/${id}`;
-
 /** Imports that never use a facility, so the selector is hidden. */
 const NO_FACILITY_TABS: ImportTabId[] = ["users", "valuesets"];
 /** Imports that work with or without a facility. */
@@ -87,7 +88,7 @@ export default function ImportsLayout({
   activeTab,
   children,
 }: ImportsLayoutProps) {
-  const [selectedFacilityId, setSelectedFacilityId] = useState<string>("");
+  const [selectedFacilityId, setSelectedFacilityId] = useSelectedFacility();
   const { availability } = useMasterDataAvailability();
 
   const showFacility = !NO_FACILITY_TABS.includes(activeTab);
@@ -113,12 +114,19 @@ export default function ImportsLayout({
     })),
   }));
 
+  const exportTab = EXPORT_TAB_IDS.find((id) => id === activeTab) ?? "users";
+  const modes = [
+    { label: "Import", href: importPath(activeTab), active: true },
+    { label: "Export", href: exportPath(exportTab), active: false },
+  ];
+
   return (
     <SideNavLayout
-      title="Imports"
+      title="Data"
       groups={groups}
       activeId={activeTab}
       numbered
+      modes={modes}
     >
       {showFacility && (
         <FacilitySelector
