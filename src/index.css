@@ -2,7 +2,12 @@
   The plug renders inside care_fe, which already ships Tailwind's theme,
   preflight and CareUI styles. Compile against care_fe's styles as a reference
   so class names and tokens match, and emit only the utilities this plug uses.
+
+  The utilities go in care_fe's `components` layer, not `utilities`: this sheet
+  loads after care_fe's, so in the same layer a plug `.hidden` would override
+  care_fe's `md:block` on pages outside the plug (e.g. the sidebar). One layer
+  down, care_fe's own utilities always win.
 */
 @layer theme, base, components, utilities;
 @reference "./style/care/index.css";
-@import "tailwindcss/utilities.css" layer(utilities);
+@import "tailwindcss/utilities.css" layer(components);
