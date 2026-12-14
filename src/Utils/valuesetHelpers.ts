@@ -150,7 +150,7 @@ export function parseValueSetCsv(csvText: string): {
       compose_type: get(row, "compose_type"),
       system: get(row, "system"),
       entry_type: get(row, "entry_type"),
-      code: get(row, "code"),
+      code: get(row, "code_value"),
       display: get(row, "display"),
       filter_property: get(row, "filter_property"),
       filter_op: get(row, "filter_op"),
@@ -491,7 +491,9 @@ export function buildValueSetPayload(group: GroupedValueSet): ValueSetCreate {
     slug: group.slug,
     description: group.description,
     status: ValueSetStatus.ACTIVE,
-    is_system_defined: false,
+    disable_composition: false,
+    auth_context: "instance",
+    inherited: false,
     compose: { include, exclude },
   };
 }

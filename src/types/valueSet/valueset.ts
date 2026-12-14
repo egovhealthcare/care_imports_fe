@@ -56,16 +56,22 @@ export interface ValueSetBase {
   description: string;
   compose: ValueSetCompose;
   status: ValueSetStatus;
-  is_system_defined: boolean;
+  disable_composition: boolean;
 }
 
 export interface ValueSetRead extends ValueSetBase {
   id: string;
+  is_system_defined: boolean;
+  auth_context: "instance" | "facility" | "facility_organization" | "user";
   created_by: string | null;
   updated_by: string | null;
 }
 
-export type ValueSetCreate = ValueSetBase;
+// Importer only creates instance-level, non-inherited sets.
+export interface ValueSetCreate extends ValueSetBase {
+  auth_context: "instance";
+  inherited: false;
+}
 
 export interface ValueSetUpdate extends ValueSetBase {
   id: string;

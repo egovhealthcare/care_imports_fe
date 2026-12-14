@@ -125,8 +125,9 @@ test.describe("Activity Definition Import", () => {
         headers,
         data: {
           title: testCategoryTitle,
+          slug_value: testCategoryTitle.toLowerCase().replace(/\s+/g, "-"),
           resource_type: "activity_definition",
-          resource_sub_type: "other",
+          resource_sub_type: "all:other",
         },
       },
     );

@@ -4,7 +4,6 @@ import { z } from "zod";
 
 // ─── Required & Optional Headers ───────────────────────────────────
 export const USER_REQUIRED_HEADERS = [
-  "userType",
   "prefix",
   "firstName",
   "lastName",
@@ -35,7 +34,6 @@ export type Gender = z.infer<typeof GenderSchema>;
 
 // ─── Zod Schema ────────────────────────────────────────────────────
 export const UserRowSchema = z.object({
-  userType: z.string().min(1, "User type is required"),
   prefix: z.string().optional(),
   firstName: z.string().min(1, "First name is required"),
   lastName: z.string().min(1, "Last name is required"),
@@ -79,7 +77,6 @@ export function toUserCreatePayload(row: UserRow): UserCreate {
 // ─── Sample CSV ────────────────────────────────────────────────────
 export const USER_SAMPLE_CSV = {
   headers: [
-    "User Type",
     "Prefix",
     "First Name",
     "Last Name",
@@ -92,7 +89,6 @@ export const USER_SAMPLE_CSV = {
   ],
   rows: [
     [
-      "doctor",
       "Dr.",
       "John",
       "Doe",
@@ -112,7 +108,6 @@ export function parseUserRow(
   headerIndices: Record<string, number>,
 ): Record<string, unknown> {
   return {
-    userType: row[headerIndices.userType]?.trim() ?? "",
     prefix: row[headerIndices.prefix]?.trim() ?? "",
     firstName: row[headerIndices.firstName]?.trim() ?? "",
     lastName: row[headerIndices.lastName]?.trim() ?? "",

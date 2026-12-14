@@ -55,11 +55,18 @@ export async function goToImport(
  * If no facilityName is given, selects the first available facility.
  */
 async function selectFacility(page: Page, facilityName?: string) {
-  const trigger = page.getByRole("combobox");
+  // FacilitySelector (#19) is a popover button, not a combobox.
+  const trigger = page.getByRole("button", { name: "Select a facility" });
   // Only select if the dropdown exists and no facility is already selected
-  if (await trigger.isVisible({ timeout: 3_000 }).catch(() => false)) {
+  const ready = await trigger
+    .waitFor({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (ready) {
     await trigger.click();
     if (facilityName) {
+      // Long list (100+ facilities); search so the option is rendered.
+      await page.getByPlaceholder("Search facilities...").fill(facilityName);
       await page.getByRole("option", { name: facilityName }).click();
     } else {
       // Select the first option

@@ -111,8 +111,9 @@ test.describe("Product Knowledge Import", () => {
         headers,
         data: {
           title: testCategoryTitle,
+          slug_value: testCategoryTitle.toLowerCase().replace(/\s+/g, "-"),
           resource_type: "product_knowledge",
-          resource_sub_type: "other",
+          resource_sub_type: "all:other",
         },
       },
     );

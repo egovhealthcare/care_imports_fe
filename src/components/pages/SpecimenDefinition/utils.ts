@@ -631,7 +631,7 @@ export function toSpecimenDefinitionDatapoint(
     derived_from_uri: row.derived_from_uri || undefined,
     type_collected: row.type_collected,
     patient_preparation: [],
-    collection: row.collection || undefined,
+    collection: row.collection ? { code: row.collection } : undefined,
     type_tested: typeTested,
   };
 
@@ -655,7 +655,7 @@ export function toSpecimenDefinitionCsvPayload(
     derived_from_uri: row.derived_from_uri || undefined,
     type_collected: row.type_collected,
     patient_preparation: row.patient_preparation ?? [],
-    collection: row.collection || undefined,
+    collection: row.collection ? { code: row.collection } : undefined,
     type_tested: row.type_tested
       ? {
           is_derived: row.type_tested.is_derived,

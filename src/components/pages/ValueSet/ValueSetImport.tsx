@@ -8,7 +8,6 @@ import {
 } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { HttpError, request } from "@/apis/request";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,8 +19,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import type { ValueSetRead } from "@/types/valueSet/valueset";
 import valueSetApi from "@/types/valueSet/valueSetApi";
 import { downloadCsv } from "@/Utils/csv";
+import { batchFetchAll } from "@/Utils/importHelpers";
 import { mutate } from "@/Utils/request/mutate";
 import type {
   GroupedValueSet,
@@ -395,8 +396,14 @@ function ValueSetReviewScreen({
 
     onViewChange({ kind: "importing", rows, fileName, results });
 
+    // Detail routes are keyed by id now; the list has no slug filter, so map slugs once.
+    const existingIds = batchFetchAll<ValueSetRead>(valueSetApi.list, {
+      queryParams: { auth_context: "instance" },
+    }).then((sets) => new Map(sets.map((v) => [v.slug, v.id])));
+    existingIds.catch(() => {}); // surfaced per group in importGroup
+
     for (const group of selectedGroups) {
-      await importGroup(group, results);
+      await importGroup(group, results, existingIds);
       onViewChange({
         kind: "importing",
         rows,
@@ -582,26 +589,16 @@ function ValueSetReviewScreen({
 async function importGroup(
   group: GroupedValueSet,
   results: ValueSetImportResults,
+  existingIds: Promise<Map<string, string>>,
 ): Promise<void> {
   try {
     const payload = buildValueSetPayload(group);
-    let existingValueSet = undefined;
+    const existingId = (await existingIds).get(group.slug);
 
-    try {
-      existingValueSet = await request(valueSetApi.get, {
-        pathParams: { slug: group.slug },
-      });
-    } catch (error) {
-      if (error instanceof HttpError && error.status === 404) {
-      } else {
-        throw error;
-      }
-    }
-
-    if (existingValueSet) {
+    if (existingId) {
       await mutate(valueSetApi.update, {
-        pathParams: { slug: group.slug },
-      })({ ...payload, id: existingValueSet.id });
+        pathParams: { id: existingId },
+      })({ ...payload, id: existingId });
       results.updated++;
     } else {
       await mutate(valueSetApi.create)(payload);

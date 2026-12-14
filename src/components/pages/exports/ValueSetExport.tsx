@@ -41,7 +41,12 @@ export default function ValueSetExport({ facilityId }: ValueSetExportProps) {
     queryKey: ["export", "valueset"],
     queryFn: async ({ pageParam = 0 }) => {
       return await request(valueSetApi.list, {
-        queryParams: { limit: PAGE_SIZE, offset: pageParam },
+        // Only instance-level sets: the importer re-creates everything at instance level.
+        queryParams: {
+          limit: PAGE_SIZE,
+          offset: pageParam,
+          auth_context: "instance",
+        },
       });
     },
     initialPageParam: 0,
