@@ -80,10 +80,7 @@ function buildDefinitionRows(
 
     const qualifiedRanges = item.qualified_ranges ?? [];
     if (qualifiedRanges.length === 0) {
-      rows.push([
-        ...baseCells,
-        ...Array(QUALIFIED_RANGE_CELL_COUNT).fill(""),
-      ]);
+      rows.push([...baseCells, ...Array(QUALIFIED_RANGE_CELL_COUNT).fill("")]);
       continue;
     }
 

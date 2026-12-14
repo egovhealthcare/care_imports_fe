@@ -378,7 +378,7 @@ export default function ActivityDefinitionImport({
                 }}
                 placeholder="Select a category (optional, overrides CSV)"
               />
-              <label className="text-xs text-gray-500">
+              <label className="text-xs text-muted-foreground">
                 (Optional) Select a category for the activity definitions being
                 imported. Do note that this will{" "}
                 <span className="font-semibold">
@@ -413,20 +413,20 @@ export default function ActivityDefinitionImport({
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-row gap-4 flex-1">
-              <div className="rounded-lg border border-gray-200 px-6 py-12 text-center w-full flex flex-col items-center justify-between">
+              <div className="rounded-lg border border-border px-6 py-12 text-center w-full flex flex-col items-center justify-between">
                 <div className="flex flex-col items-center gap-4 flex-1 justify-center">
-                  <Database className="h-12 w-12 text-gray-400" />
+                  <Database className="h-12 w-12 text-muted-foreground" />
                   {repoFileAvailable ? (
                     <>
-                      <p className="text-lg font-medium text-gray-600">
+                      <p className="text-lg font-medium text-muted-foreground">
                         Upload from master dataset
                       </p>
-                      <p className="text-xs text-gray-400">
+                      <p className="text-xs text-muted-foreground">
                         A bundled dataset is available in this build.
                       </p>
                     </>
                   ) : (
-                    <p className="text-gray-600 text-sm">
+                    <p className="text-muted-foreground text-sm">
                       No bundled dataset was detected for this build. Upload a
                       CSV file to import manually.
                     </p>
@@ -479,7 +479,7 @@ export default function ActivityDefinitionImport({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-muted-foreground">
               Checking {activeView.rows.length} row
               {activeView.rows.length !== 1 ? "s" : ""}. This may take a moment.
             </p>
@@ -519,7 +519,7 @@ export default function ActivityDefinitionImport({
                   >
                     <div>
                       <p className="text-sm font-semibold">{category}</p>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-muted-foreground">
                         Select healthcare service for this category.
                       </p>
                     </div>

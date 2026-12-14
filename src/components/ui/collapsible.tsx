@@ -1,81 +1,91 @@
-import React, { createContext, useContext } from "react";
+// CareUI registry source: ohcnetwork/careui (4e143863).
+/**
+ * @name collapsible
+ * @description An interactive component which expands/collapses a panel.
+ * @dependencies @base-ui/react
+ * @type registry:ui
+ */
+import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
+import * as React from "react";
 
-interface CollapsibleContextValue {
-  open: boolean;
-  onToggle: () => void;
-}
+type RenderProp =
+  | React.ReactElement
+  | ((props: unknown, state: unknown) => React.ReactElement)
+  | undefined;
 
-const CollapsibleContext = createContext<CollapsibleContextValue | null>(null);
-
-interface CollapsibleProps {
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  children: React.ReactNode;
-}
-
-export function Collapsible({
-  open = false,
-  onOpenChange,
-  children,
-}: CollapsibleProps) {
-  const handleToggle = () => {
-    onOpenChange?.(!open);
-  };
-
-  return (
-    <CollapsibleContext.Provider value={{ open, onToggle: handleToggle }}>
-      <div data-state={open ? "open" : "closed"}>{children}</div>
-    </CollapsibleContext.Provider>
-  );
-}
-
-interface CollapsibleTriggerProps {
-  asChild?: boolean;
-  children: React.ReactElement;
-}
-
-export function CollapsibleTrigger({
-  asChild = false,
-  children,
-}: CollapsibleTriggerProps) {
-  const context = useContext(CollapsibleContext);
-  if (!context) return children;
-
-  const triggerProps = {
-    onClick: (event: React.MouseEvent) => {
-      (
-        children.props as { onClick?: (event: React.MouseEvent) => void }
-      )?.onClick?.(event);
-      context.onToggle();
-    },
-  };
-
-  if (asChild) {
-    return React.cloneElement(children, triggerProps);
+function resolveAsChild(
+  asChild: boolean | undefined,
+  children: React.ReactNode,
+  render: RenderProp,
+): { render: RenderProp; children: React.ReactNode } {
+  if (asChild && React.isValidElement(children)) {
+    const child = children as React.ReactElement<{
+      children?: React.ReactNode;
+      [key: string]: unknown;
+    }>;
+    const { children: extractedChildren, ...restProps } = child.props;
+    return {
+      render: React.createElement(child.type as React.ElementType, restProps),
+      children: extractedChildren,
+    };
   }
-
-  return (
-    <button type="button" {...triggerProps}>
-      {children}
-    </button>
-  );
+  return { render, children };
 }
 
-interface CollapsibleContentProps {
-  children: React.ReactNode;
-  className?: string;
-}
-
-export function CollapsibleContent({
+function Collapsible({
+  asChild,
+  render,
   children,
-  className = "",
-}: CollapsibleContentProps) {
-  const context = useContext(CollapsibleContext);
-  if (!context || !context.open) return null;
-
+  ...props
+}: Omit<CollapsiblePrimitive.Root.Props, "render"> & {
+  asChild?: boolean;
+  render?: RenderProp;
+}) {
+  const resolved = resolveAsChild(asChild, children, render);
   return (
-    <div className={className} data-state={context.open ? "open" : "closed"}>
-      {children}
-    </div>
+    <CollapsiblePrimitive.Root
+      data-slot="collapsible"
+      render={resolved.render}
+      {...props}
+    >
+      {resolved.children}
+    </CollapsiblePrimitive.Root>
   );
 }
+
+function CollapsibleTrigger({
+  asChild,
+  render,
+  children,
+  ...props
+}: Omit<CollapsiblePrimitive.Trigger.Props, "render"> & {
+  asChild?: boolean;
+  render?: RenderProp;
+}) {
+  const resolved = resolveAsChild(asChild, children, render);
+  return (
+    <CollapsiblePrimitive.Trigger
+      data-slot="collapsible-trigger"
+      render={resolved.render}
+      {...props}
+    >
+      {resolved.children}
+    </CollapsiblePrimitive.Trigger>
+  );
+}
+
+function CollapsibleContent({
+  forceMount,
+  keepMounted,
+  ...props
+}: CollapsiblePrimitive.Panel.Props & { forceMount?: boolean }) {
+  return (
+    <CollapsiblePrimitive.Panel
+      data-slot="collapsible-content"
+      keepMounted={keepMounted ?? forceMount}
+      {...props}
+    />
+  );
+}
+
+export { Collapsible, CollapsibleContent, CollapsibleTrigger };

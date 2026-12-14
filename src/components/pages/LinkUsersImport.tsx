@@ -13,6 +13,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { normalizeHeader } from "@/internalTypes/common";
 import roleApi from "@/types/emr/role/roleApi";
 import facilityOrganizationApi from "@/types/facilityOrganization/facilityOrganizationApi";
@@ -590,7 +598,7 @@ john_doe,Doctor-KA,Surgery`;
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+            <div className="border-2 border-dashed border-border rounded-lg p-8 text-center">
               <input
                 type="file"
                 accept=".csv"
@@ -600,12 +608,14 @@ john_doe,Doctor-KA,Surgery`;
               />
               <label htmlFor="link-users-csv-upload" className="cursor-pointer">
                 <div className="flex flex-col items-center gap-4">
-                  <Upload className="h-12 w-12 text-gray-400" />
+                  <Upload className="h-12 w-12 text-muted-foreground" />
                   <div>
                     <p className="text-lg font-medium">Click to upload CSV</p>
-                    <p className="text-sm text-gray-500">or drag and drop</p>
+                    <p className="text-sm text-muted-foreground">
+                      or drag and drop
+                    </p>
                   </div>
-                  <p className="text-xs text-gray-400">
+                  <p className="text-xs text-muted-foreground">
                     Expected columns: username, role, department
                   </p>
                   <Button variant="outline" size="sm" onClick={downloadSample}>
@@ -642,7 +652,7 @@ john_doe,Doctor-KA,Surgery`;
             {resolveUsersMutation.isPending && (
               <div className="mt-4">
                 <Progress value={resolveProgress} className="h-2" />
-                <p className="mt-2 text-xs text-gray-500">
+                <p className="mt-2 text-xs text-muted-foreground">
                   Validating users...
                 </p>
               </div>
@@ -668,40 +678,40 @@ john_doe,Doctor-KA,Surgery`;
                 </AlertDescription>
               </Alert>
             )}
-            <div className="border border-gray-200 rounded-lg overflow-hidden">
-              <div className="max-h-80 overflow-auto">
-                <table className="min-w-full text-sm">
-                  <thead className="bg-gray-50 text-left">
-                    <tr>
-                      <th className="px-3 py-2">Row</th>
-                      <th className="px-3 py-2">Username</th>
-                      <th className="px-3 py-2">Role → Department</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2">Message</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.rowIndex} className="border-t">
-                        <td className="px-3 py-2">{row.rowIndex}</td>
-                        <td className="px-3 py-2">{row.username ?? "-"}</td>
-                        <td className="px-3 py-2">
-                          {row.pairs.length > 0
-                            ? row.pairs
-                                .map(
-                                  (pair) =>
-                                    `${pair.roleName} → ${pair.departmentName}`,
-                                )
-                                .join("; ")
-                            : "-"}
-                        </td>
-                        <td className="px-3 py-2 capitalize">{row.status}</td>
-                        <td className="px-3 py-2">{row.message ?? ""}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            <div className="max-h-80 overflow-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Row</TableHead>
+                    <TableHead>Username</TableHead>
+                    <TableHead>Role → Department</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Message</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <TableRow key={row.rowIndex}>
+                      <TableCell>{row.rowIndex}</TableCell>
+                      <TableCell>{row.username ?? "-"}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {row.pairs.length > 0
+                          ? row.pairs
+                              .map(
+                                (pair) =>
+                                  `${pair.roleName} → ${pair.departmentName}`,
+                              )
+                              .join("; ")
+                          : "-"}
+                      </TableCell>
+                      <TableCell className="capitalize">{row.status}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {row.message ?? ""}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
 
             <div className="mt-4 flex justify-end gap-2">

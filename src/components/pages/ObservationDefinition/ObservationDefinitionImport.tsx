@@ -241,7 +241,7 @@ export default function ObservationDefinitionImportNew({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+            <div className="border-2 border-dashed border-border rounded-lg p-8 text-center">
               <input
                 type="file"
                 accept=".csv"
@@ -260,12 +260,12 @@ export default function ObservationDefinitionImportNew({
                 }
               >
                 <div className="flex flex-col items-center gap-4">
-                  <Upload className="h-12 w-12 text-gray-400" />
+                  <Upload className="h-12 w-12 text-muted-foreground" />
                   <div>
                     <p className="text-lg font-medium">
                       Click to upload CSV files
                     </p>
-                    <p className="text-sm text-gray-500">
+                    <p className="text-sm text-muted-foreground">
                       Select both definitions &amp; components CSVs at once
                     </p>
                   </div>
@@ -284,7 +284,7 @@ export default function ObservationDefinitionImportNew({
             </div>
 
             {uploadedFileName && (
-              <p className="mt-3 text-sm text-gray-600">
+              <p className="mt-3 text-sm text-muted-foreground">
                 Selected: {uploadedFileName}
               </p>
             )}
@@ -321,15 +321,15 @@ export default function ObservationDefinitionImportNew({
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4 flex-1">
-            <div className="rounded-lg border border-gray-200 px-6 py-8 text-center">
+            <div className="rounded-lg border border-border px-6 py-8 text-center">
               <div className="flex flex-col items-center gap-4">
-                <Database className="h-12 w-12 text-gray-400" />
+                <Database className="h-12 w-12 text-muted-foreground" />
                 {repoFileAvailable ? (
                   <>
-                    <p className="text-lg font-medium text-gray-600">
+                    <p className="text-lg font-medium text-muted-foreground">
                       Upload from master dataset
                     </p>
-                    <p className="text-xs text-gray-400">
+                    <p className="text-xs text-muted-foreground">
                       A bundled dataset is available in this build.
                     </p>
                     <Button
@@ -341,7 +341,7 @@ export default function ObservationDefinitionImportNew({
                     </Button>
                   </>
                 ) : (
-                  <p className="text-gray-600 text-sm">
+                  <p className="text-muted-foreground text-sm">
                     No bundled dataset was detected for this build. Upload a CSV
                     file to import manually.
                   </p>

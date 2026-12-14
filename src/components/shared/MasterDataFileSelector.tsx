@@ -32,9 +32,7 @@ interface MultiSelectProps extends MasterDataFileSelectorBaseProps {
   /** Set to 2 to require the user to pick exactly 2 files */
   selectCount: 2;
   /** Called with all fetched CSV texts when the user confirms selection */
-  onFilesSelected: (
-    files: { csvText: string; fileName: string }[],
-  ) => void;
+  onFilesSelected: (files: { csvText: string; fileName: string }[]) => void;
   onFileSelected?: never;
 }
 
@@ -53,7 +51,12 @@ export default function MasterDataFileSelector(
 
   // ── Single-select: click to pick ──
   const handleSingleSelect = async (file: MasterDataFile) => {
-    if (selectCount !== 1 || !("onFileSelected" in props) || !props.onFileSelected) return;
+    if (
+      selectCount !== 1 ||
+      !("onFileSelected" in props) ||
+      !props.onFileSelected
+    )
+      return;
     setError("");
     setLoadingFile(file.name);
 
@@ -91,7 +94,12 @@ export default function MasterDataFileSelector(
 
   // ── Multi-select: confirm and fetch ──
   const handleMultiConfirm = async () => {
-    if (selectCount === 1 || !("onFilesSelected" in props) || !props.onFilesSelected) return;
+    if (
+      selectCount === 1 ||
+      !("onFilesSelected" in props) ||
+      !props.onFilesSelected
+    )
+      return;
     setError("");
     setLoading(true);
 
@@ -126,7 +134,10 @@ export default function MasterDataFileSelector(
     <div className="max-w-3xl mx-auto">
       <Card>
         <CardHeader>
-          <CardTitle>Select {isMulti ? `${selectCount} ` : "a "}Master Data File{isMulti ? "s" : ""} — {title}</CardTitle>
+          <CardTitle>
+            Select {isMulti ? `${selectCount} ` : "a "}Master Data File
+            {isMulti ? "s" : ""} — {title}
+          </CardTitle>
           <CardDescription>
             {isMulti
               ? `Select exactly ${selectCount} CSV files from the master data repository.`
@@ -135,7 +146,7 @@ export default function MasterDataFileSelector(
         </CardHeader>
         <CardContent>
           {files.length === 0 ? (
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-muted-foreground">
               No files found for this dataset.
             </p>
           ) : (
@@ -152,10 +163,11 @@ export default function MasterDataFileSelector(
                         : handleSingleSelect(file)
                     }
                     disabled={loadingFile !== null || loading}
+                    aria-pressed={isMulti ? isSelected : undefined}
                     className={`flex items-center gap-4 rounded-lg border px-5 py-4 text-left transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                       isSelected
-                        ? "border-blue-500 bg-blue-50"
-                        : "border-gray-200 hover:bg-gray-50"
+                        ? "border-primary bg-primary/5"
+                        : "border-border hover:bg-muted"
                     }`}
                   >
                     {isMulti && (
@@ -163,19 +175,21 @@ export default function MasterDataFileSelector(
                         type="checkbox"
                         checked={isSelected}
                         readOnly
-                        className="h-4 w-4 shrink-0"
+                        tabIndex={-1}
+                        aria-hidden
+                        className="pointer-events-none size-4 shrink-0 accent-primary"
                       />
                     )}
                     {isLoading ? (
-                      <Loader2 className="h-5 w-5 text-gray-400 animate-spin shrink-0" />
+                      <Loader2 className="h-5 w-5 text-muted-foreground animate-spin shrink-0" />
                     ) : (
-                      <FileText className="h-5 w-5 text-gray-400 shrink-0" />
+                      <FileText className="h-5 w-5 text-muted-foreground shrink-0" />
                     )}
                     <div className="min-w-0 flex-1">
-                      <p className="font-medium text-gray-900 truncate">
+                      <p className="font-medium text-foreground truncate">
                         {formatFileName(file.name)}
                       </p>
-                      <p className="text-xs text-gray-500 truncate">
+                      <p className="text-xs text-muted-foreground truncate">
                         {file.name}
                       </p>
                     </div>
@@ -199,9 +213,7 @@ export default function MasterDataFileSelector(
             {isMulti && (
               <Button
                 onClick={handleMultiConfirm}
-                disabled={
-                  selectedNames.size !== selectCount || loading
-                }
+                disabled={selectedNames.size !== selectCount || loading}
               >
                 {loading ? (
                   <>

@@ -118,7 +118,7 @@ export default function ImportsLayout({
 
         <div className="px-6 py-6">
           {!canRenderContent ? (
-            <div className="rounded-md border border-dashed border-gray-200 bg-white p-6 text-sm text-gray-600">
+            <div className="rounded-md border border-dashed border-border bg-background p-6 text-sm text-muted-foreground">
               Select a facility to start importing data.
             </div>
           ) : (

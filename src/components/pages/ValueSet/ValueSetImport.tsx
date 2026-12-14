@@ -6,7 +6,7 @@ import {
   Loader2,
   Upload,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +18,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { ValueSetRead } from "@/types/valueSet/valueset";
 import valueSetApi from "@/types/valueSet/valueSetApi";
 import { downloadCsv } from "@/Utils/csv";
@@ -142,7 +151,7 @@ export default function ValueSetImportNew() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+            <div className="border-2 border-dashed border-border rounded-lg p-8 text-center">
               <input
                 type="file"
                 accept=".csv"
@@ -152,12 +161,12 @@ export default function ValueSetImportNew() {
               />
               <label htmlFor="valueset-csv-upload" className="cursor-pointer">
                 <div className="flex flex-col items-center gap-4">
-                  <Upload className="h-12 w-12 text-gray-400" />
+                  <Upload className="h-12 w-12 text-muted-foreground" />
                   <div>
                     <p className="text-lg font-medium">
                       Click to upload CSV file
                     </p>
-                    <p className="text-sm text-gray-500">
+                    <p className="text-sm text-muted-foreground">
                       Required: name, slug, compose_type, system, entry_type
                     </p>
                   </div>
@@ -424,31 +433,23 @@ function ValueSetReviewScreen({
           cannot be selected.
         </CardDescription>
         <div className="flex gap-2 mt-2">
-          <Badge variant="outline" className="bg-green-50 text-green-700">
-            {validCount} valid
-          </Badge>
+          <Badge variant="success">{validCount} valid</Badge>
           {invalidCount > 0 && (
-            <Badge variant="outline" className="bg-red-50 text-red-700">
-              {invalidCount} invalid
-            </Badge>
+            <Badge variant="danger">{invalidCount} invalid</Badge>
           )}
-          <Badge variant="outline" className="bg-gray-50 text-gray-600">
-            {groups.length} total
-          </Badge>
+          <Badge variant="secondary">{groups.length} total</Badge>
         </div>
       </CardHeader>
       <CardContent>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
           <div>
             Selected {selectedValidCount} of {validCount} valid value sets
           </div>
           <div className="flex items-center gap-2">
-            <input
+            <Checkbox
               id="valueset-select-all"
-              type="checkbox"
-              className="rounded border-gray-300"
               checked={allValidSelected}
-              onChange={(e) => handleToggleAll(e.target.checked)}
+              onCheckedChange={(checked) => handleToggleAll(checked === true)}
               disabled={validCount === 0}
             />
             <label htmlFor="valueset-select-all" className="cursor-pointer">
@@ -457,117 +458,112 @@ function ValueSetReviewScreen({
           </div>
         </div>
 
-        <div className="border border-gray-200 rounded-lg overflow-hidden">
-          <div className="max-h-96 overflow-auto">
-            <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 text-gray-600 sticky top-0">
-                <tr>
-                  <th className="px-4 py-2 text-left w-12">Select</th>
-                  <th className="px-4 py-2 text-left w-8"></th>
-                  <th className="px-4 py-2 text-left w-48">Name</th>
-                  <th className="px-4 py-2 text-left">Slug</th>
-                  <th className="px-4 py-2 text-left">Concepts</th>
-                  <th className="px-4 py-2 text-left">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {groups.map((group) => {
-                  const isValid =
-                    group.errors.length === 0 &&
-                    group.rows.every((r) => r.errors.length === 0);
-                  const isSelected = selectedSlugs.has(group.slug);
-                  const isExpanded = expandedSlugs.has(group.slug);
-                  const ExpandIcon = isExpanded ? ChevronDown : ChevronRight;
+        <div className="max-h-96 overflow-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-12">Select</TableHead>
+                <TableHead className="w-8" />
+                <TableHead className="w-48">Name</TableHead>
+                <TableHead>Slug</TableHead>
+                <TableHead>Concepts</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {groups.map((group) => {
+                const isValid =
+                  group.errors.length === 0 &&
+                  group.rows.every((r) => r.errors.length === 0);
+                const isSelected = selectedSlugs.has(group.slug);
+                const isExpanded = expandedSlugs.has(group.slug);
+                const ExpandIcon = isExpanded ? ChevronDown : ChevronRight;
 
-                  return (
-                    <>
-                      <tr
-                        key={group.slug}
-                        className={`border-t border-gray-100 ${
-                          !isValid
-                            ? "bg-red-50/50"
-                            : isSelected
-                              ? "bg-blue-50/30"
-                              : ""
-                        }`}
-                      >
-                        <td className="px-4 py-2 align-middle">
-                          <input
-                            type="checkbox"
-                            className="rounded border-gray-300"
-                            checked={isSelected}
-                            onChange={() =>
-                              handleToggleGroup(group.slug, isValid)
-                            }
-                            disabled={!isValid}
-                          />
-                        </td>
-                        <td className="pl-0 pr-2 py-2 align-middle">
-                          <button
-                            type="button"
-                            onClick={() => toggleExpand(group.slug)}
-                            className="flex items-center text-gray-400 hover:text-gray-600"
-                          >
-                            <ExpandIcon className="h-4 w-4" />
-                          </button>
-                        </td>
-                        <td className="px-4 py-2">{group.name || "—"}</td>
-                        <td className="px-4 py-2 font-mono text-xs">
-                          {group.slug}
-                        </td>
-                        <td className="px-4 py-2">{group.rows.length}</td>
-                        <td className="px-4 py-2">
-                          {isValid ? (
-                            <span className="text-green-600 text-sm">
-                              Valid
-                            </span>
-                          ) : (
-                            <span className="text-red-600 text-sm">
-                              {group.errors.length > 0
-                                ? group.errors.join(", ")
-                                : `${group.rows.filter((r) => r.errors.length > 0).length} row(s) with errors`}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                      {isExpanded &&
-                        group.rows.map((row) => (
-                          <tr
-                            key={`${group.slug}-${row.rowIndex}`}
-                            className={`border-t border-gray-50 ${
-                              row.errors.length > 0 ? "bg-red-50/30" : ""
-                            }`}
-                          >
-                            <td />
-                            <td />
-                            <td className="px-4 py-1.5 text-xs text-gray-500">
-                              {row.data.system}
-                            </td>
-                            <td className="px-4 py-1.5 font-mono text-xs text-gray-500">
-                              {row.data.code || "—"}
-                            </td>
-                            <td className="px-4 py-1.5 text-xs text-gray-500">
-                              {row.resolvedDisplay || row.data.display || "—"}
-                            </td>
-                            <td className="px-4 py-1.5">
-                              {row.errors.length > 0 ? (
-                                <span className="text-red-600 text-xs">
-                                  {row.errors.join(", ")}
-                                </span>
-                              ) : (
-                                <span className="text-green-600 text-xs">
-                                  Valid
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                    </>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                return (
+                  <Fragment key={group.slug}>
+                    <TableRow
+                      className={
+                        !isValid
+                          ? "bg-destructive/5"
+                          : isSelected
+                            ? "bg-primary/5"
+                            : undefined
+                      }
+                    >
+                      <TableCell>
+                        <Checkbox
+                          aria-label={`Select ${group.name || group.slug}`}
+                          checked={isSelected}
+                          onCheckedChange={() =>
+                            handleToggleGroup(group.slug, isValid)
+                          }
+                          disabled={!isValid}
+                        />
+                      </TableCell>
+                      <TableCell className="pl-0">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={isExpanded ? "Collapse" : "Expand"}
+                          onClick={() => toggleExpand(group.slug)}
+                        >
+                          <ExpandIcon />
+                        </Button>
+                      </TableCell>
+                      <TableCell>{group.name || "—"}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {group.slug}
+                      </TableCell>
+                      <TableCell>{group.rows.length}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {isValid ? (
+                          <span className="text-green-700">Valid</span>
+                        ) : (
+                          <span className="text-destructive">
+                            {group.errors.length > 0
+                              ? group.errors.join(", ")
+                              : `${group.rows.filter((r) => r.errors.length > 0).length} row(s) with errors`}
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                    {isExpanded &&
+                      group.rows.map((row) => (
+                        <TableRow
+                          key={`${group.slug}-${row.rowIndex}`}
+                          className={
+                            row.errors.length > 0
+                              ? "bg-destructive/5"
+                              : undefined
+                          }
+                        >
+                          <TableCell />
+                          <TableCell />
+                          <TableCell className="text-xs text-muted-foreground">
+                            {row.data.system}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-muted-foreground">
+                            {row.data.code || "—"}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {row.resolvedDisplay || row.data.display || "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-normal text-xs">
+                            {row.errors.length > 0 ? (
+                              <span className="text-destructive">
+                                {row.errors.join(", ")}
+                              </span>
+                            ) : (
+                              <span className="text-green-700">Valid</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </Fragment>
+                );
+              })}
+            </TableBody>
+          </Table>
         </div>
 
         <div className="flex justify-between mt-4">

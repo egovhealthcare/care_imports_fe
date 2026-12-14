@@ -199,20 +199,20 @@ export default function SpecimenDefinitionImportNew({
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-row gap-4 flex-1">
-              <div className="rounded-lg border border-gray-200 px-6 py-12 text-center w-full flex flex-col items-center justify-between">
+              <div className="rounded-lg border border-border px-6 py-12 text-center w-full flex flex-col items-center justify-between">
                 <div className="flex flex-col items-center gap-4 flex-1 justify-center">
-                  <Database className="h-12 w-12 text-gray-400" />
+                  <Database className="h-12 w-12 text-muted-foreground" />
                   {hasMasterFiles ? (
                     <>
-                      <p className="text-lg font-medium text-gray-600">
+                      <p className="text-lg font-medium text-muted-foreground">
                         Upload from master dataset
                       </p>
-                      <p className="text-xs text-gray-400">
+                      <p className="text-xs text-muted-foreground">
                         A bundled dataset is available in this build.
                       </p>
                     </>
                   ) : (
-                    <p className="text-gray-600 text-sm">
+                    <p className="text-muted-foreground text-sm">
                       No bundled dataset was detected for this build. Upload a
                       CSV file to import manually.
                     </p>

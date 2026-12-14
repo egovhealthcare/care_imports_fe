@@ -129,7 +129,7 @@ export function CsvUploader({
         ) : (
           <>
             <div
-              className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-gray-400 transition-colors cursor-pointer"
+              className="border-2 border-dashed border-border rounded-lg p-8 text-center hover:border-primary transition-colors cursor-pointer"
               onDrop={handleDrop}
               onDragOver={handleDragOver}
               onClick={() => inputRef.current?.click()}
@@ -152,15 +152,17 @@ export function CsvUploader({
                 disabled={disabled}
               />
               <div className="flex flex-col items-center gap-4">
-                <Upload className="h-12 w-12 text-gray-400" />
+                <Upload className="h-12 w-12 text-muted-foreground" />
                 <div>
                   <p className="text-lg font-medium">
                     Click to upload CSV file
                   </p>
-                  <p className="text-sm text-gray-500">or drag and drop</p>
+                  <p className="text-sm text-muted-foreground">
+                    or drag and drop
+                  </p>
                 </div>
                 {hints && hints.length > 0 && (
-                  <div className="text-xs text-gray-400 space-y-1">
+                  <div className="text-xs text-muted-foreground space-y-1">
                     {hints.map((hint, i) => (
                       <p key={i}>{hint}</p>
                     ))}

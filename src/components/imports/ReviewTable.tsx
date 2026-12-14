@@ -7,6 +7,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import type { ProcessedRow, ReviewColumn } from "@/internalTypes/importConfig";
 import { useCallback, useMemo, useState } from "react";
 
@@ -102,32 +111,24 @@ export function ReviewTable<TRow>({
             : "Validate data before importing. Rows with errors will be skipped."}
         </CardDescription>
         <div className="flex gap-2 mt-2">
-          <Badge variant="outline" className="bg-green-50 text-green-700">
-            {validCount} valid
-          </Badge>
+          <Badge variant="success">{validCount} valid</Badge>
           {invalidCount > 0 && (
-            <Badge variant="outline" className="bg-red-50 text-red-700">
-              {invalidCount} invalid
-            </Badge>
+            <Badge variant="danger">{invalidCount} invalid</Badge>
           )}
-          <Badge variant="outline" className="bg-gray-50 text-gray-600">
-            {rows.length} total
-          </Badge>
+          <Badge variant="secondary">{rows.length} total</Badge>
         </div>
       </CardHeader>
       <CardContent>
         {selectable && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
             <div>
               Selected {selectedValidCount} of {validCount} valid rows
             </div>
             <div className="flex items-center gap-2">
-              <input
+              <Checkbox
                 id="review-table-select-all"
-                type="checkbox"
-                className="rounded border-gray-300"
                 checked={allValidSelected}
-                onChange={(e) => handleToggleAll(e.target.checked)}
+                onCheckedChange={(checked) => handleToggleAll(checked === true)}
                 disabled={validCount === 0}
               />
               <label
@@ -140,87 +141,77 @@ export function ReviewTable<TRow>({
           </div>
         )}
 
-        <div className="border border-gray-200 rounded-lg overflow-hidden">
-          <div className="max-h-[60vh] overflow-auto">
-            <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 text-gray-600 sticky top-0">
-                <tr>
-                  {selectable && (
-                    <th className="px-4 py-2 text-left w-12">Select</th>
-                  )}
-                  <th className="px-4 py-2 text-left w-16">Row</th>
-                  {columns.map((col, i) => (
-                    <th
-                      key={i}
-                      className={`px-4 py-2 text-left ${col.width ?? ""}`}
-                    >
-                      {col.header}
-                    </th>
-                  ))}
-                  {invalidCount > 0 && (
-                    <th className="px-4 py-2 text-left">Errors</th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const isValid = row.errors.length === 0;
-                  const isSelected = selectedRowIds.has(row.rowIndex);
+        <div className="max-h-[60vh] overflow-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {selectable && <TableHead className="w-12">Select</TableHead>}
+                <TableHead className="w-16">Row</TableHead>
+                {columns.map((col, i) => (
+                  <TableHead key={i} className={col.width}>
+                    {col.header}
+                  </TableHead>
+                ))}
+                {invalidCount > 0 && <TableHead>Errors</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => {
+                const isValid = row.errors.length === 0;
+                const isSelected = selectedRowIds.has(row.rowIndex);
 
-                  return (
-                    <tr
-                      key={row.rowIndex}
-                      className={`border-t border-gray-100 ${
-                        !isValid
-                          ? "bg-red-50/50"
-                          : selectable && isSelected
-                            ? "bg-blue-50/30"
-                            : ""
-                      }`}
-                    >
-                      {selectable && (
-                        <td className="px-4 py-2">
-                          <input
-                            type="checkbox"
-                            className="rounded border-gray-300"
-                            checked={isSelected}
-                            onChange={() =>
-                              handleToggleRow(row.rowIndex, isValid)
-                            }
-                            disabled={!isValid}
-                          />
-                        </td>
+                return (
+                  <TableRow
+                    key={row.rowIndex}
+                    className={
+                      !isValid
+                        ? "bg-destructive/5"
+                        : selectable && isSelected
+                          ? "bg-primary/5"
+                          : undefined
+                    }
+                  >
+                    {selectable && (
+                      <TableCell>
+                        <Checkbox
+                          aria-label={`Select row ${row.rowIndex}`}
+                          checked={isSelected}
+                          onCheckedChange={() =>
+                            handleToggleRow(row.rowIndex, isValid)
+                          }
+                          disabled={!isValid}
+                        />
+                      </TableCell>
+                    )}
+                    <TableCell className="text-muted-foreground">
+                      {row.rowIndex}
+                    </TableCell>
+                    {columns.map((col, i) => (
+                      <TableCell key={i}>
+                        {row.data
+                          ? typeof col.accessor === "function"
+                            ? (col.accessor(row.data) ?? "—")
+                            : ((row.data[col.accessor] as string) ?? "—")
+                          : "—"}
+                      </TableCell>
+                    ))}
+                    <TableCell className="whitespace-normal">
+                      {isValid ? (
+                        <span className="text-green-700">Valid</span>
+                      ) : (
+                        <span
+                          className="text-destructive"
+                          title={row.errors.join("\n")}
+                        >
+                          {row.errors.join(", ")}
+                        </span>
                       )}
-                      <td className="px-4 py-2 text-gray-500">
-                        {row.rowIndex}
-                      </td>
-                      {columns.map((col, i) => (
-                        <td key={i} className="px-4 py-2">
-                          {row.data
-                            ? typeof col.accessor === "function"
-                              ? (col.accessor(row.data) ?? "—")
-                              : ((row.data[col.accessor] as string) ?? "—")
-                            : "—"}
-                        </td>
-                      ))}
-                      <td className="px-4 py-2">
-                        {isValid ? (
-                          <span className="text-green-600 text-sm">Valid</span>
-                        ) : (
-                          <span
-                            className="text-red-600 text-sm"
-                            title={row.errors.join("\n")}
-                          >
-                            {row.errors.join(", ")}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         </div>
 
         <div className="flex justify-between mt-4">

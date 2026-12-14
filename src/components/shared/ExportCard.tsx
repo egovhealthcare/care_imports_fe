@@ -68,10 +68,17 @@ export default function ExportCard<T>({
   } = useInfiniteQuery({
     queryKey: ["export", ...queryKey],
     queryFn: async ({ pageParam = 0 }) => {
-      return (await request(route as never, {
-        pathParams,
-        queryParams: { ...extraQueryParams, limit: PAGE_SIZE, offset: pageParam },
-      } as never)) as PaginatedResponse<T>;
+      return (await request(
+        route as never,
+        {
+          pathParams,
+          queryParams: {
+            ...extraQueryParams,
+            limit: PAGE_SIZE,
+            offset: pageParam,
+          },
+        } as never,
+      )) as PaginatedResponse<T>;
     },
     initialPageParam: 0,
     getNextPageParam: (lastPage, allPages) => {

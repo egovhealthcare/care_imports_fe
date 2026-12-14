@@ -78,7 +78,7 @@ export function ImportProgress({
         <CardContent>
           <div className="space-y-4">
             <Progress value={progress.percentComplete} className="h-3" />
-            <div className="flex justify-between text-sm text-gray-500">
+            <div className="flex justify-between text-sm text-muted-foreground">
               <span>
                 {progress.processed} of {progress.total} processed
               </span>
@@ -119,7 +119,7 @@ export function ImportProgress({
           <div className="space-y-4">
             {/* Summary badges */}
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="bg-gray-50">
+              <Badge variant="outline" className="bg-muted">
                 {results.processed} processed
               </Badge>
               {results.created > 0 && (
@@ -128,9 +128,7 @@ export function ImportProgress({
                 </Badge>
               )}
               {results.updated > 0 && (
-                <Badge variant="outline" className="bg-blue-50 text-blue-700">
-                  {results.updated} updated
-                </Badge>
+                <Badge variant="info">{results.updated} updated</Badge>
               )}
               {results.skipped > 0 && (
                 <Badge

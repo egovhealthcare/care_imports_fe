@@ -50,10 +50,26 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-      "@careConfig": path.resolve(__dirname, "./care.config.ts"),
-    },
+    alias: [
+      { find: "@careConfig", replacement: path.resolve(__dirname, "./care.config.ts") },
+      { find: "@", replacement: path.resolve(__dirname, "./src") },
+      // base-ui imports these CommonJS shims, whose `require("react")` would
+      // bundle a second React. Use ESM versions that import the shared React.
+      {
+        find: /^use-sync-external-store\/shim\/with-selector(\.js)?$/,
+        replacement: path.resolve(
+          __dirname,
+          "./src/lib/shims/useSyncExternalStoreWithSelector.ts",
+        ),
+      },
+      {
+        find: /^use-sync-external-store\/shim(\/index\.js)?$/,
+        replacement: path.resolve(
+          __dirname,
+          "./src/lib/shims/useSyncExternalStore.ts",
+        ),
+      },
+    ],
   },
   envPrefix: "REACT_",
 });
