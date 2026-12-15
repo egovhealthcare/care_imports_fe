@@ -145,7 +145,7 @@ export default function ChargeItemDefinitionImport({
 
   if (!facilityId) {
     return (
-      <div className="max-w-4xl mx-auto p-4 text-center text-gray-500">
+      <div className="max-w-4xl mx-auto p-4 text-center text-muted-foreground">
         Please select a facility to import charge item definitions.
       </div>
     );
@@ -232,20 +232,20 @@ export default function ChargeItemDefinitionImport({
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <div>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-foreground">
                 Category Title
               </label>
               <Input
                 value={categoryTitle}
                 onChange={(e) => setCategoryTitle(e.target.value)}
-                className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="mt-2"
                 placeholder="e.g. Consultation Charges"
                 onKeyDown={(e) => {
                   if (e.key === "Enter") resolveCategory();
                 }}
                 disabled={!!categorySlug}
               />
-              <p className="mt-1 text-xs text-gray-500">
+              <p className="mt-1 text-xs text-muted-foreground">
                 If this category doesn&apos;t exist, it will be created
                 automatically.
               </p>
@@ -264,7 +264,7 @@ export default function ChargeItemDefinitionImport({
             {categoryError && (
               <p className="text-sm text-red-600">{categoryError}</p>
             )}
-            <div className="flex flex-row gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 onClick={resolveCategory}
                 disabled={isResolvingCategory || !categoryTitle.trim()}
@@ -289,9 +289,9 @@ export default function ChargeItemDefinitionImport({
   return (
     <div className="space-y-4">
       <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-2 text-sm text-gray-600 mb-4">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
           <span className="font-medium">Category:</span>
-          <span className="bg-gray-100 px-2 py-1 rounded">{categoryTitle}</span>
+          <span className="bg-muted px-2 py-1 rounded">{categoryTitle}</span>
           <Button
             variant="outline"
             size="sm"

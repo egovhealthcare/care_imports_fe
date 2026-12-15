@@ -197,8 +197,8 @@ export function LocationTreePicker({
           role="combobox"
           aria-expanded={open}
           className={cn(
-            "justify-between h-10 min-h-10 px-3 py-2",
-            "hover:bg-gray-50 hover:text-gray-900",
+            "justify-between h-10 min-h-10 px-3 py-2 font-normal",
+            "hover:bg-muted hover:text-foreground",
             "transition-all duration-200",
             disabled && "opacity-50 cursor-not-allowed",
             className,
@@ -208,11 +208,13 @@ export function LocationTreePicker({
           <div className="flex items-center gap-2 min-w-0 flex-1">
             {displayValue ? (
               <div className="flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-gray-500 flex-shrink-0" />
+                <MapPin className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                 <span className="truncate">{displayValue}</span>
               </div>
             ) : (
-              <span className="text-gray-500">{placeholder}</span>
+              <span className="truncate text-muted-foreground">
+                {placeholder}
+              </span>
             )}
           </div>
           <ChevronDown
@@ -225,18 +227,18 @@ export function LocationTreePicker({
       </PopoverTrigger>
 
       <PopoverContent
-        className="w-[var(--radix-popover-trigger-width)] min-w-[300px] max-w-[420px] p-0 shadow-lg border-0"
+        className="w-(--anchor-width) min-w-[300px] max-w-[420px] p-0"
         align="start"
         sideOffset={4}
         onWheel={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col">
           {/* Header */}
-          <div className="px-4 py-3 border-b bg-gray-50">
+          <div className="px-4 py-3 border-b bg-muted">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Home className="h-4 w-4 text-gray-500" />
-                <span className="text-sm font-medium text-gray-600">
+                <Home className="h-4 w-4 text-muted-foreground" />
+                <span className="text-sm font-medium text-muted-foreground">
                   {currentLevelTitle}
                 </span>
                 {breadcrumbs.length > 0 && (
@@ -246,40 +248,32 @@ export function LocationTreePicker({
                 )}
               </div>
               {value && (
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  className="h-6 px-2 text-xs text-gray-500 hover:text-gray-700 inline-flex items-center rounded hover:bg-gray-200 transition-colors"
-                >
-                  <X className="h-3 w-3 mr-1" />
+                <Button variant="ghost" size="xs" onClick={handleClear}>
+                  <X />
                   Clear
-                </button>
+                </Button>
               )}
             </div>
           </div>
 
           {/* Breadcrumbs */}
           {breadcrumbs.length > 0 && (
-            <div className="px-4 py-2 border-b bg-gray-100">
+            <div className="px-4 py-2 border-b bg-muted">
               <div className="flex items-center gap-1 text-xs flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleBackToRoot}
-                  className="h-6 px-2 text-xs inline-flex items-center rounded hover:bg-white transition-colors"
-                >
-                  <Home className="h-3 w-3 mr-1" />
+                <Button variant="ghost" size="xs" onClick={handleBackToRoot}>
+                  <Home />
                   Root
-                </button>
+                </Button>
                 {breadcrumbs.map((breadcrumb, index) => (
                   <div key={breadcrumb.id} className="flex items-center">
-                    <ChevronRight className="h-3 w-3 mx-1 text-gray-500" />
-                    <button
-                      type="button"
+                    <ChevronRight className="h-3 w-3 mx-1 text-muted-foreground" />
+                    <Button
+                      variant="ghost"
+                      size="xs"
                       onClick={() => handleBreadcrumbClick(index)}
-                      className="h-6 px-2 text-xs inline-flex items-center rounded hover:bg-white transition-colors"
                     >
                       {breadcrumb.name}
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -289,13 +283,13 @@ export function LocationTreePicker({
           <Command className="border-0" shouldFilter={false}>
             <div className="px-3 py-2 border-b">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-500" />
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
                   type="text"
                   placeholder="Search locations…"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 h-9 text-sm bg-transparent outline-none placeholder:text-gray-500"
+                  className="w-full pl-9 h-9 text-sm bg-transparent outline-none placeholder:text-muted-foreground"
                 />
               </div>
             </div>
@@ -312,12 +306,12 @@ export function LocationTreePicker({
                     ))}
                   </div>
                 ) : searchQuery ? (
-                  <div className="p-6 text-center text-gray-500">
+                  <div className="p-6 text-center text-muted-foreground">
                     <Search className="h-8 w-8 mx-auto mb-2 opacity-50" />
                     <div className="text-sm">No locations found</div>
                   </div>
                 ) : (
-                  <div className="p-6 text-center text-gray-500">
+                  <div className="p-6 text-center text-muted-foreground">
                     <MapPin className="h-8 w-8 mx-auto mb-2 opacity-50" />
                     <div className="text-sm">No locations available</div>
                   </div>
@@ -333,11 +327,11 @@ export function LocationTreePicker({
                       key={location.id}
                       value={location.id}
                       onSelect={() => handleLocationSelect(location)}
-                      className="flex items-center justify-between px-3 py-3 cursor-pointer hover:bg-gray-50 hover:text-gray-900 transition-colors duration-150 border-b border-gray-200 last:border-b-0"
+                      className="flex items-center justify-between px-3 py-3 cursor-pointer hover:bg-muted hover:text-foreground transition-colors duration-150 border-b border-border last:border-b-0"
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="flex-shrink-0">
-                          <Icon className="h-5 w-5 text-gray-500" />
+                          <Icon className="h-5 w-5 text-muted-foreground" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="font-medium text-sm truncate">
@@ -347,10 +341,10 @@ export function LocationTreePicker({
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0">
                         {value === location.id && (
-                          <Check className="h-4 w-4 text-gray-700" />
+                          <Check className="h-4 w-4 text-foreground" />
                         )}
                         {location.has_children && (
-                          <ChevronRight className="h-4 w-4 text-gray-500" />
+                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
                         )}
                       </div>
                     </CommandItem>

@@ -281,9 +281,18 @@ export function parseProductRow(
     : undefined;
 
   const rawDate = get("expiration_date") || undefined;
-  const expirationDate = rawDate
-    ? format(parse(rawDate, "dd/MM/yyyy", new Date()), "yyyy-MM-dd")
-    : undefined;
+  let expirationDate: string | undefined;
+  if (rawDate) {
+    // If already in yyyy-MM-dd, use as-is; otherwise parse from dd/MM/yyyy
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      expirationDate = rawDate;
+    } else {
+      const parsed = parse(rawDate, "dd/MM/yyyy", new Date());
+      expirationDate = Number.isNaN(parsed.getTime())
+        ? undefined
+        : format(parsed, "yyyy-MM-dd");
+    }
+  }
 
   return {
     name: get("name"),

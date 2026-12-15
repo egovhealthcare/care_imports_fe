@@ -48,23 +48,21 @@ export default function FacilitySelector({
 
   return (
     <div className="flex flex-col gap-2">
-      <label className="text-sm font-medium text-gray-700">
+      <label className="text-sm font-medium text-foreground">
         Select Facility
       </label>
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={isLoading}
-            className="flex h-9 w-full items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 text-sm shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <span className={value ? "text-gray-950" : "text-gray-500"}>
-              {isLoading
-                ? "Loading facilities..."
-                : (selectedName ?? "Select a facility")}
-            </span>
-            <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
-          </button>
+        <PopoverTrigger
+          appearance="field"
+          disabled={isLoading}
+          className="w-full"
+        >
+          <span className={value ? "text-foreground" : "text-muted-foreground"}>
+            {isLoading
+              ? "Loading facilities..."
+              : (selectedName ?? "Select a facility")}
+          </span>
+          <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
         </PopoverTrigger>
         <PopoverContent className="p-0" align="start">
           <Command>

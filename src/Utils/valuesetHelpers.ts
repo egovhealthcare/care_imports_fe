@@ -491,7 +491,9 @@ export function buildValueSetPayload(group: GroupedValueSet): ValueSetCreate {
     slug: group.slug,
     description: group.description,
     status: ValueSetStatus.ACTIVE,
-    is_system_defined: false,
+    disable_composition: false,
+    auth_context: "instance",
+    inherited: false,
     compose: { include, exclude },
   };
 }

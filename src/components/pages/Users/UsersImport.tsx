@@ -64,8 +64,7 @@ const usersImportConfig: ImportConfig<UserRow> = {
   description:
     "Upload a CSV file to create new users. Existing users will be skipped.",
   uploadHints: [
-    "Expected columns: userType, prefix, firstName, lastName, email, phoneNumber, gender, username, password",
-    "User types: doctor, staff, nurse, volunteer, administrator",
+    "Expected columns: prefix, firstName, lastName, email, phoneNumber, gender, username, password",
   ],
   sampleCsv: USER_SAMPLE_CSV,
 
@@ -75,7 +74,6 @@ const usersImportConfig: ImportConfig<UserRow> = {
       header: "Name",
       accessor: (row) => `${row.firstName} ${row.lastName}`,
     },
-    { header: "User Type", accessor: "userType" },
     { header: "Email", accessor: "email" },
   ],
 

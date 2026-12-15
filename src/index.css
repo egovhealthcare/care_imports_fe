@@ -1,24 +1,13 @@
-
-@config '../tailwind.config.js';
-
-.plugtest-container {
-  @import 'tailwindcss';
-}
-
 /*
-  The default border color has changed to `currentcolor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
+  The plug renders inside care_fe, which already ships Tailwind's theme,
+  preflight and CareUI styles. Compile against care_fe's styles as a reference
+  so class names and tokens match, and emit only the utilities this plug uses.
 
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
+  Every utility selector is then prefixed with :where(.care-imports-scope)
+  (vite.config.mjs), so this sheet only styles the plug's own DOM: a plug
+  `.hidden` can't override care_fe's `md:block` on its sidebar, and inside the
+  plug our responsive classes still beat care_fe's copies of base classes.
 */
-@layer base {
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: var(--color-gray-200, currentcolor);
-  }
-}
+@layer theme, base, components, utilities;
+@reference "./style/care/index.css";
+@import "tailwindcss/utilities.css" layer(utilities);

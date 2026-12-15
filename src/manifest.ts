@@ -1,4 +1,4 @@
-import { Download, Upload } from "lucide-react";
+import { ArrowDownUp } from "lucide-react";
 import React from "react";
 
 import routes from "./routes";
@@ -11,14 +11,10 @@ const manifest = {
   navItems: [],
   adminNavItems: [
     {
-      name: "Imports",
-      url: "/admin/import",
-      icon: React.createElement(Upload, { className: "size-4" }),
-    },
-    {
-      name: "Exports",
-      url: "/admin/export",
-      icon: React.createElement(Download, { className: "size-4" }),
+      id: "care_imports.data",
+      name: "Import / Export",
+      url: "/admin/data",
+      icon: React.createElement(ArrowDownUp, { className: "size-4" }),
     },
   ],
   encounterTabs: {},

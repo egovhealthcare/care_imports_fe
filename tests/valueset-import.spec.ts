@@ -1,10 +1,10 @@
-import { test, expect } from "@playwright/test";
-import { goToImport } from "./helpers/navigation";
+import { expect, test } from "@playwright/test";
 import {
+  cleanupTempFile,
   createTempCsv,
   uploadValueSetCsv,
-  cleanupTempFile,
 } from "./helpers/csv";
+import { goToImport } from "./helpers/navigation";
 
 test.use({ storageState: "tests/.auth/user.json" });
 
@@ -70,9 +70,9 @@ test.describe("ValueSet Import", () => {
         timeout: 10_000,
       });
       // Wait for verification to complete → review screen
-      await expect(
-        page.getByText(/review/i).or(page.getByText(/value set/i)),
-      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/review value sets/i)).toBeVisible({
+        timeout: 30_000,
+      });
     } finally {
       cleanupTempFile(csvPath);
     }
@@ -500,16 +500,16 @@ test.describe("ValueSet Import", () => {
       await expect(rows).toHaveCount(2);
 
       // Expand the second (invalid) group to see error
-      await page.locator("tbody button").nth(1).click();
+      await page.getByRole("button", { name: "Expand" }).nth(1).click();
       await expect(page.getByText(/missing code/i)).toBeVisible({
         timeout: 5_000,
       });
 
       // Only valid group should be checked for import
-      const checkbox = page.locator('input[type="checkbox"]').nth(1);
+      const checkbox = page.getByRole("checkbox").nth(1);
       await expect(checkbox).toBeChecked();
 
-      const checkbox2 = page.locator('input[type="checkbox"]').nth(2);
+      const checkbox2 = page.getByRole("checkbox").nth(2);
       await expect(checkbox2).not.toBeChecked();
 
       // Click import (only valid group)

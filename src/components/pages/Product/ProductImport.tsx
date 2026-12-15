@@ -123,7 +123,7 @@ export default function ProductImport({ facilityId }: ProductImportProps) {
 
   if (!facilityId) {
     return (
-      <div className="max-w-4xl mx-auto p-4 text-center text-gray-500">
+      <div className="max-w-4xl mx-auto p-4 text-center text-muted-foreground">
         Please select a facility to import products.
       </div>
     );
@@ -156,7 +156,7 @@ export default function ProductImport({ facilityId }: ProductImportProps) {
           </CardHeader>
           <CardContent>
             {isLoadingSuppliers ? (
-              <div className="flex flex-col items-center justify-center py-16 gap-4 text-gray-500">
+              <div className="flex flex-col items-center justify-center py-16 gap-4 text-muted-foreground">
                 <Loader2 className="h-8 w-8 animate-spin" />
                 <p className="text-sm">Loading suppliers…</p>
               </div>
@@ -168,42 +168,46 @@ export default function ProductImport({ facilityId }: ProductImportProps) {
                       <p className="text-sm font-semibold">
                         Destination Location
                       </p>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-muted-foreground">
                         Where the imported stock will be delivered to.
                       </p>
                     </div>
-                    <LocationTreePicker
-                      facilityId={facilityId}
-                      value={locationId}
-                      valueName={locationName}
-                      onValueChange={(id, name) => {
-                        setLocationId(id);
-                        setLocationName(name);
-                      }}
-                      placeholder="Select location"
-                      className="w-full max-w-[675px] md:w-72"
-                    />
+                    <div className="w-full md:w-72">
+                      <LocationTreePicker
+                        facilityId={facilityId}
+                        value={locationId}
+                        valueName={locationName}
+                        onValueChange={(id, name) => {
+                          setLocationId(id);
+                          setLocationName(name);
+                        }}
+                        placeholder="Select location"
+                        className="w-full"
+                      />
+                    </div>
                   </div>
 
                   <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                     <div>
                       <p className="text-sm font-semibold">Supplier</p>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-muted-foreground">
                         The vendor/supplier for the delivery order.
                       </p>
                     </div>
-                    <Select value={supplierId} onValueChange={setSupplierId}>
-                      <SelectTrigger className="w-full max-w-[675px] md:w-72">
-                        <SelectValue placeholder="Select supplier" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {suppliers.map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            {s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <div className="w-full md:w-72">
+                      <Select value={supplierId} onValueChange={setSupplierId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select supplier" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {suppliers.map((s) => (
+                            <SelectItem key={s.id} value={s.id}>
+                              {s.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 </div>
 
@@ -217,7 +221,7 @@ export default function ProductImport({ facilityId }: ProductImportProps) {
                   </Alert>
                 )}
 
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button
                     variant="outline"
                     size="default"
@@ -253,14 +257,12 @@ export default function ProductImport({ facilityId }: ProductImportProps) {
   return (
     <div className="space-y-4">
       <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-2 text-sm text-gray-600 mb-4">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
           {locationId && supplierId ? (
             <>
               <span className="font-medium">Inventory destination:</span>
-              <span className="bg-gray-100 px-2 py-1 rounded">
-                {locationName}
-              </span>
-              <span className="text-gray-400 text-xs">
+              <span className="bg-muted px-2 py-1 rounded">{locationName}</span>
+              <span className="text-muted-foreground text-xs">
                 (for rows with inventoryQuantity)
               </span>
             </>

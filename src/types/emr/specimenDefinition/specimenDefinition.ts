@@ -19,6 +19,14 @@ export enum Preference {
   alternate = "alternate",
 }
 
+/** Defaults applied to a specimen when it is collected (care 3.1). */
+export interface SpecimenCollectionTemplate {
+  code?: Code | null;
+  quantity?: QuantitySpec | null;
+  method?: Code | null;
+  body_site?: Code | null;
+}
+
 export interface QuantitySpec {
   value: string;
   unit: Code;
@@ -93,7 +101,7 @@ export interface SpecimenDefinition {
   description: string;
   type_collected: Code;
   patient_preparation?: Code[];
-  collection?: Code;
+  collection?: SpecimenCollectionTemplate | null;
   slug_config: SlugConfig;
 }
 

@@ -20,8 +20,8 @@ export async function expectReviewTable(
   page: Page,
   opts: { validCount?: number; invalidCount?: number; totalCount?: number },
 ) {
-  // Wait for the review card to appear
-  await expect(page.getByText(/^Review /)).toBeVisible({ timeout: 10_000 });
+  // Validation looks codes up on the terminology server, which can take ~30s each.
+  await expect(page.getByText(/^Review /)).toBeVisible({ timeout: 120_000 });
 
   if (opts.validCount !== undefined) {
     await expect(

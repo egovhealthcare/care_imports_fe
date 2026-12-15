@@ -2,38 +2,27 @@ import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 /**
- * Check if the "Import Master Data" button is visible on the upload screen.
- * Master data is only available when the build includes a bundled dataset
- * (REACT_MASTER_DATA_REPO env var is set).
- *
- * Waits for the master data hook to finish loading by waiting for either
- * the "Import Master Data" button or the "No bundled dataset" message.
+ * Check whether the inline master dataset card is shown on the upload screen.
+ * It only appears when the build points at a master data repo
+ * (REACT_MASTER_DATA_REPO) that has files for this import.
  */
 export async function isMasterDataAvailable(page: Page): Promise<boolean> {
-  const importButton = page.getByRole("button", {
-    name: /import master data/i,
-  });
-  const noDatasetText = page.getByText(/no bundled dataset/i);
-  let increment = 5;
-  while (increment > 0) {
-    if (await importButton.isVisible()) {
-      break;
-    }
-    if (await noDatasetText.isVisible()) {
-      await page.waitForTimeout(5_000);
-      increment--;
-    }
-  }
-  return importButton.isVisible();
+  return page
+    .getByText(/from dataset/i)
+    .first()
+    .waitFor({ timeout: 15_000 })
+    .then(
+      () => true,
+      () => false,
+    );
 }
 
 /**
- * Enter the master data file selector by clicking "Import Master Data".
+ * Wait for the inline master dataset card (it lists the repo's files).
  */
 export async function openMasterDataSelector(page: Page) {
-  await page.getByRole("button", { name: /import master data/i }).click();
-  await expect(page.getByText(/select.*master data file/i)).toBeVisible({
-    timeout: 5_000,
+  await expect(page.getByText(/from dataset/i).first()).toBeVisible({
+    timeout: 15_000,
   });
 }
 
@@ -46,7 +35,7 @@ export async function selectFirstMasterFile(page: Page) {
   const fileButtons = page
     .locator("button", { has: page.locator("svg") })
     .filter({
-      hasText: /.csv/i,
+      hasText: /\.csv\b/,
     });
   await fileButtons.first().click();
 }
@@ -59,7 +48,7 @@ export async function selectMasterFiles(page: Page, count: number) {
   const fileButtons = page
     .locator("button", { has: page.locator("svg") })
     .filter({
-      hasText: /.csv/i,
+      hasText: /\.csv\b/,
     });
   for (let i = 0; i < count; i++) {
     await fileButtons.nth(i).click();
@@ -67,11 +56,4 @@ export async function selectMasterFiles(page: Page, count: number) {
   await page
     .getByRole("button", { name: new RegExp(`continue with ${count}`, "i") })
     .click();
-}
-
-/**
- * Expect the MasterDataFileSelector Back button to return to the upload screen.
- */
-export async function clickMasterDataBack(page: Page) {
-  await page.getByRole("button", { name: /^back$/i }).click();
 }

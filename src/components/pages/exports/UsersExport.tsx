@@ -3,7 +3,6 @@ import type { UserRead } from "@/types/user/user";
 import userApi from "@/types/user/userApi";
 
 const CSV_HEADERS = [
-  "userType",
   "prefix",
   "firstName",
   "lastName",
@@ -23,7 +22,6 @@ export default function UsersExport() {
       route={userApi.list}
       csvHeaders={CSV_HEADERS}
       mapRow={(user) => [
-        user.user_type ?? "",
         user.prefix ?? "",
         user.first_name ?? "",
         user.last_name ?? "",

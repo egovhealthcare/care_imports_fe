@@ -125,8 +125,9 @@ test.describe("Activity Definition Import", () => {
         headers,
         data: {
           title: testCategoryTitle,
+          slug_value: testCategoryTitle.toLowerCase().replace(/\s+/g, "-"),
           resource_type: "activity_definition",
-          resource_sub_type: "other",
+          resource_sub_type: "all:other",
         },
       },
     );
@@ -184,7 +185,7 @@ test.describe("Activity Definition Import", () => {
 
   test("should show master data section", async ({ page }) => {
     await expect(
-      page.getByText(/import master data/i).or(page.getByText(/bundled data/i)),
+      page.getByText(/import activity definitions from dataset/i),
     ).toBeVisible();
   });
 
