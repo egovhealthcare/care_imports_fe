@@ -18,6 +18,7 @@ import {
   type OverlayContentEvents,
   type RenderProp,
 } from "@/components/ui/overlay-compat";
+import { scopedPortalContainer } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
@@ -195,7 +196,13 @@ function DrawerTrigger({
 // DrawerPortal
 // ---------------------------------------------------------------------------
 function DrawerPortal({ ...props }: DrawerPrimitive.Portal.Props) {
-  return <DrawerPrimitive.Portal data-slot="drawer-portal" {...props} />;
+  return (
+    <DrawerPrimitive.Portal
+      data-slot="drawer-portal"
+      container={scopedPortalContainer()}
+      {...props}
+    />
+  );
 }
 
 // ---------------------------------------------------------------------------

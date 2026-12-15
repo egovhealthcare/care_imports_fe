@@ -16,6 +16,7 @@ import {
   type OverlayContentEvents,
   type RenderProp,
 } from "@/components/ui/overlay-compat";
+import { scopedPortalContainer } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -66,7 +67,13 @@ function DialogTrigger({
 }
 
 function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
+  return (
+    <DialogPrimitive.Portal
+      data-slot="dialog-portal"
+      container={scopedPortalContainer()}
+      {...props}
+    />
+  );
 }
 
 function DialogClose({

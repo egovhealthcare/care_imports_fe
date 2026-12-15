@@ -172,17 +172,19 @@ export default function ProductImport({ facilityId }: ProductImportProps) {
                         Where the imported stock will be delivered to.
                       </p>
                     </div>
-                    <LocationTreePicker
-                      facilityId={facilityId}
-                      value={locationId}
-                      valueName={locationName}
-                      onValueChange={(id, name) => {
-                        setLocationId(id);
-                        setLocationName(name);
-                      }}
-                      placeholder="Select location"
-                      className="w-full max-w-[675px] md:w-72"
-                    />
+                    <div className="w-full md:w-72">
+                      <LocationTreePicker
+                        facilityId={facilityId}
+                        value={locationId}
+                        valueName={locationName}
+                        onValueChange={(id, name) => {
+                          setLocationId(id);
+                          setLocationName(name);
+                        }}
+                        placeholder="Select location"
+                        className="w-full"
+                      />
+                    </div>
                   </div>
 
                   <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
@@ -192,18 +194,20 @@ export default function ProductImport({ facilityId }: ProductImportProps) {
                         The vendor/supplier for the delivery order.
                       </p>
                     </div>
-                    <Select value={supplierId} onValueChange={setSupplierId}>
-                      <SelectTrigger className="w-full max-w-[675px] md:w-72">
-                        <SelectValue placeholder="Select supplier" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {suppliers.map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            {s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <div className="w-full md:w-72">
+                      <Select value={supplierId} onValueChange={setSupplierId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select supplier" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {suppliers.map((s) => (
+                            <SelectItem key={s.id} value={s.id}>
+                              {s.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 </div>
 
@@ -217,7 +221,7 @@ export default function ProductImport({ facilityId }: ProductImportProps) {
                   </Alert>
                 )}
 
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button
                     variant="outline"
                     size="default"

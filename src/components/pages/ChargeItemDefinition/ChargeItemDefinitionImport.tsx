@@ -264,7 +264,7 @@ export default function ChargeItemDefinitionImport({
             {categoryError && (
               <p className="text-sm text-red-600">{categoryError}</p>
             )}
-            <div className="flex flex-row gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 onClick={resolveCategory}
                 disabled={isResolvingCategory || !categoryTitle.trim()}

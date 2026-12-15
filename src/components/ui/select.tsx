@@ -9,6 +9,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import * as React from "react";
 
 import { fieldTriggerSurface } from "@/components/ui/field-trigger-styles";
+import { scopedPortalContainer } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
@@ -148,7 +149,7 @@ function SelectContent({
     | "collisionAvoidance"
   > & { position?: "popper" | "item-aligned"; avoidCollisions?: boolean }) {
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={scopedPortalContainer()}>
       <SelectPrimitive.Positioner
         side={side}
         sideOffset={sideOffset}

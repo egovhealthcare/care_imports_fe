@@ -198,7 +198,7 @@ export function ResourceCategoryPicker({
 
     if (!selectedCategory) {
       return (
-        <span className="text-muted-foreground">
+        <span className="truncate text-muted-foreground">
           {placeholder || t("select_category")}
         </span>
       );
@@ -243,7 +243,7 @@ export function ResourceCategoryPicker({
       role="combobox"
       aria-expanded={open}
       className={cn(
-        "justify-between h-10 min-h-10 px-3 py-2",
+        "justify-between h-10 min-h-10 px-3 py-2 font-normal",
         "hover:bg-muted hover:text-foreground",
         "focus:ring-2 focus:ring-ring focus:ring-offset-2",
         "transition-all duration-200",

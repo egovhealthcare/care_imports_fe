@@ -459,26 +459,28 @@ export default function ActivityDefinitionImport({
                         Select healthcare service for this category.
                       </p>
                     </div>
-                    <Select
-                      value={categoryMappings[category] ?? ""}
-                      onValueChange={(value) =>
-                        setCategoryMappings((prev) => ({
-                          ...prev,
-                          [category]: value,
-                        }))
-                      }
-                    >
-                      <SelectTrigger className="w-full md:w-72">
-                        <SelectValue placeholder="Select healthcare service" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {healthcareServices.map((service) => (
-                          <SelectItem key={service.id} value={service.id}>
-                            {service.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <div className="w-full md:w-72">
+                      <Select
+                        value={categoryMappings[category] ?? ""}
+                        onValueChange={(value) =>
+                          setCategoryMappings((prev) => ({
+                            ...prev,
+                            [category]: value,
+                          }))
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select healthcare service" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {healthcareServices.map((service) => (
+                            <SelectItem key={service.id} value={service.id}>
+                              {service.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 ))}
               </div>

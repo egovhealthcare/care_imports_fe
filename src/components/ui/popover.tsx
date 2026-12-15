@@ -22,6 +22,7 @@ import {
   type OverlayContentEvents,
   type RenderProp,
 } from "@/components/ui/overlay-compat";
+import { scopedPortalContainer } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
 const PopoverAnchorContext = React.createContext<{
@@ -147,7 +148,7 @@ function PopoverContent({
     finalFocus,
   });
   return (
-    <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Portal container={scopedPortalContainer()}>
       <PopoverPrimitive.Positioner
         anchor={context?.anchor ?? undefined}
         collisionPadding={collisionPadding}

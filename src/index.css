@@ -3,11 +3,11 @@
   preflight and CareUI styles. Compile against care_fe's styles as a reference
   so class names and tokens match, and emit only the utilities this plug uses.
 
-  The utilities go in care_fe's `components` layer, not `utilities`: this sheet
-  loads after care_fe's, so in the same layer a plug `.hidden` would override
-  care_fe's `md:block` on pages outside the plug (e.g. the sidebar). One layer
-  down, care_fe's own utilities always win.
+  Every utility selector is then prefixed with :where(.care-imports-scope)
+  (vite.config.mjs), so this sheet only styles the plug's own DOM: a plug
+  `.hidden` can't override care_fe's `md:block` on its sidebar, and inside the
+  plug our responsive classes still beat care_fe's copies of base classes.
 */
 @layer theme, base, components, utilities;
 @reference "./style/care/index.css";
-@import "tailwindcss/utilities.css" layer(components);
+@import "tailwindcss/utilities.css" layer(utilities);

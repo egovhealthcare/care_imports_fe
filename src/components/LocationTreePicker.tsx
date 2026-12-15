@@ -197,7 +197,7 @@ export function LocationTreePicker({
           role="combobox"
           aria-expanded={open}
           className={cn(
-            "justify-between h-10 min-h-10 px-3 py-2",
+            "justify-between h-10 min-h-10 px-3 py-2 font-normal",
             "hover:bg-muted hover:text-foreground",
             "transition-all duration-200",
             disabled && "opacity-50 cursor-not-allowed",
@@ -212,7 +212,9 @@ export function LocationTreePicker({
                 <span className="truncate">{displayValue}</span>
               </div>
             ) : (
-              <span className="text-muted-foreground">{placeholder}</span>
+              <span className="truncate text-muted-foreground">
+                {placeholder}
+              </span>
             )}
           </div>
           <ChevronDown

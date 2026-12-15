@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SCOPE_CLASS } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
 export interface SideNavItem {
@@ -79,80 +80,85 @@ export default function SideNavLayout({
   const activeItem = allItems.find((item) => item.id === activeId);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8 md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8">
-      <nav aria-label={title} className="hidden md:block">
-        <h2 className="px-2 text-sm font-semibold text-foreground">{title}</h2>
-        {modes && (
-          <div className="mt-3">
-            <ModeSwitch modes={modes} />
-          </div>
-        )}
-        {groups.map((group) => (
-          <div key={group.label} className="mt-4">
-            <h3 className="px-2 pb-1 text-xs text-muted-foreground">
-              {group.label}
-            </h3>
-            <ul className="space-y-0.5">
-              {group.items.map((item) => {
-                const isActive = item.id === activeId;
-                return (
-                  <li key={item.id}>
-                    <Link
-                      href={item.href}
-                      aria-current={isActive ? "page" : undefined}
-                      className={cn(
-                        "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
-                        isActive
-                          ? "bg-primary/10 font-medium text-primary"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )}
-                    >
-                      {item.icon && (
-                        <item.icon className="size-4 shrink-0" aria-hidden />
-                      )}
-                      <span className="truncate">{item.label}</span>
-                      {item.badge && (
-                        <span className="ml-auto shrink-0 opacity-70">
-                          {item.badge}
-                        </span>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
+    // The scope must be an ancestor: scoped utilities don't match it.
+    <div className={SCOPE_CLASS}>
+      <div className="mx-auto w-full max-w-6xl px-4 py-8 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+        <nav aria-label={title} className="hidden lg:block">
+          <h2 className="px-2 text-sm font-semibold text-foreground">
+            {title}
+          </h2>
+          {modes && (
+            <div className="mt-3">
+              <ModeSwitch modes={modes} />
+            </div>
+          )}
+          {groups.map((group) => (
+            <div key={group.label} className="mt-4">
+              <h3 className="px-2 pb-1 text-xs text-muted-foreground">
+                {group.label}
+              </h3>
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+                  const isActive = item.id === activeId;
+                  return (
+                    <li key={item.id}>
+                      <Link
+                        href={item.href}
+                        aria-current={isActive ? "page" : undefined}
+                        className={cn(
+                          "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
+                          isActive
+                            ? "bg-primary/10 font-medium text-primary"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        {item.icon && (
+                          <item.icon className="size-4 shrink-0" aria-hidden />
+                        )}
+                        <span className="truncate">{item.label}</span>
+                        {item.badge && (
+                          <span className="ml-auto shrink-0 opacity-70">
+                            {item.badge}
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
 
-      <div className="min-w-0 space-y-6">
-        <div className="space-y-3 md:hidden">
-          {modes && <ModeSwitch modes={modes} />}
-          <Select
-            value={activeId}
-            onValueChange={(value) => {
-              const item = allItems.find((i) => i.id === value);
-              if (item) navigate(item.href);
-            }}
-          >
-            <SelectTrigger className="w-full" aria-label={title}>
-              <SelectValue>{activeItem?.label}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {groups.map((group) => (
-                <SelectGroup key={group.label}>
-                  <SelectLabel>{group.label}</SelectLabel>
-                  {group.items.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="min-w-0 space-y-6">
+          <div className="space-y-3 lg:hidden">
+            {modes && <ModeSwitch modes={modes} />}
+            <Select
+              value={activeId}
+              onValueChange={(value) => {
+                const item = allItems.find((i) => i.id === value);
+                if (item) navigate(item.href);
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label={title}>
+                <SelectValue>{activeItem?.label}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {groups.map((group) => (
+                  <SelectGroup key={group.label}>
+                    <SelectLabel>{group.label}</SelectLabel>
+                    {group.items.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {children}
         </div>
-        {children}
       </div>
     </div>
   );
