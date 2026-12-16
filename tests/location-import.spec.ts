@@ -1,14 +1,16 @@
-import { test, expect } from "@playwright/test";
-import { goToImport } from "./helpers/navigation";
-import { createTempCsv, uploadCsvFile, cleanupTempFile } from "./helpers/csv";
+import { expect, test } from "@playwright/test";
+import { fetchApiResults } from "./helpers/api";
+import { cleanupTempFile, createTempCsv, uploadCsvFile } from "./helpers/csv";
 import {
-  downloadSampleCsv,
-  expectReviewTable,
   clickImportButton,
+  downloadSampleCsv,
   expectImportSuccess,
-  expectValidationError,
+  expectReviewTable,
   expectUploadError,
+  expectValidationError,
 } from "./helpers/import-flow";
+import { goToImport } from "./helpers/navigation";
+import { getFacility } from "./utils/facility";
 
 test.use({ storageState: "tests/.auth/user.json" });
 
@@ -78,6 +80,76 @@ test.describe("Location Import", () => {
       await expectReviewTable(page, { validCount: 4 }); // 1 building + 1 ward + 2 beds
       await clickImportButton(page);
       await expectImportSuccess(page);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should import inventory usage per level and verify via API", async ({
+    page,
+    request,
+  }) => {
+    const suffix = Date.now();
+    // Export-style numbered headers; inventory_usage only on the second level.
+    const csvPath = createTempCsv(
+      [
+        "location_1",
+        "type_1",
+        "description_1",
+        "location_2",
+        "type_2",
+        "description_2",
+        "inventory_usage_2",
+      ],
+      [
+        [
+          `Annex_${suffix}`,
+          "building",
+          "",
+          `Store_${suffix}`,
+          "room",
+          "",
+          "Store",
+        ],
+        [`Annex_${suffix}`, "building", "", `Ward_${suffix}`, "ward", "", ""],
+      ],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 3 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const usageOf = async (name: string) => {
+        const [location] = await fetchApiResults<{
+          name: string;
+          inventory_usage: string;
+        }>(request, "location/", {
+          facilityId: getFacility().id,
+          params: { name, mode: "kind" },
+        });
+        expect(location?.name).toBe(name);
+        return location.inventory_usage;
+      };
+      expect(await usageOf(`Store_${suffix}`)).toBe("store");
+      expect(await usageOf(`Ward_${suffix}`)).toBe("none");
+      expect(await usageOf(`Annex_${suffix}`)).toBe("none");
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should detect invalid inventory usage", async ({ page }) => {
+    const csvPath = createTempCsv(
+      ["Building", "type", "description", "inventory_usage"],
+      [["TestBuilding", "building", "", "warehouse"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /invalid inventory usage/i);
     } finally {
       cleanupTempFile(csvPath);
     }

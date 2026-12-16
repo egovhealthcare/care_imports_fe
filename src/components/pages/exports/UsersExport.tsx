@@ -11,6 +11,9 @@ const CSV_HEADERS = [
   "gender",
   "geoOrganization",
   "username",
+  "suffix",
+  "communication",
+  "qualification",
 ];
 
 export default function UsersExport() {
@@ -30,6 +33,19 @@ export default function UsersExport() {
         user.gender ?? "",
         "", // geo_organization not available on list endpoint
         user.username ?? "",
+        user.suffix ?? "",
+        (user.communication ?? [])
+          .map((c) =>
+            [c.language.code, c.preferred && "preferred", c.proficiency]
+              .filter(Boolean)
+              .join(":"),
+          )
+          .join(";"),
+        (user.qualification ?? [])
+          .map((q) =>
+            [q.registration_number, q.issuer, q.degree.code].join("|"),
+          )
+          .join(";"),
       ]}
       filename="users_export.csv"
     />

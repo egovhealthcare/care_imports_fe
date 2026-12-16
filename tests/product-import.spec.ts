@@ -1,13 +1,13 @@
-import { test, expect, Page } from "@playwright/test";
-import { goToImport } from "./helpers/navigation";
-import { createTempCsv, uploadCsvFile, cleanupTempFile } from "./helpers/csv";
+import { expect, Page, test } from "@playwright/test";
+import { cleanupTempFile, createTempCsv, uploadCsvFile } from "./helpers/csv";
 import {
+  clickImportButton,
   downloadSampleCsv,
+  expectImportSuccess,
   expectReviewTable,
   expectValidationError,
-  clickImportButton,
-  expectImportSuccess,
 } from "./helpers/import-flow";
+import { goToImport } from "./helpers/navigation";
 
 test.use({ storageState: "tests/.auth/user.json" });
 
@@ -233,6 +233,98 @@ test.describe("Product Import", () => {
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { invalidCount: 1 });
       await expectValidationError(page, /basePrice is required/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should require a SNOMED dosageFormCode alongside dosageForm", async ({
+    page,
+  }) => {
+    await skipInventoryConfig(page);
+
+    const csvPath = createTempCsv(
+      ["name", "type", "product_knowledge_name", "dosageForm"],
+      [["Test Product", "medication", "Some PK", "tablet"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /dosageForm needs a dosageFormCode/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should reject a non-numeric dosageFormCode", async ({ page }) => {
+    await skipInventoryConfig(page);
+
+    const csvPath = createTempCsv(
+      [
+        "name",
+        "type",
+        "product_knowledge_name",
+        "dosageForm",
+        "dosageFormCode",
+      ],
+      [["Test Product", "medication", "Some PK", "Tablet", "tablet"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /numeric SNOMED CT code/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should accept dosageForm with a SNOMED dosageFormCode", async ({
+    page,
+  }) => {
+    await skipInventoryConfig(page);
+
+    const csvPath = createTempCsv(
+      [
+        "name",
+        "type",
+        "product_knowledge_name",
+        "dosageForm",
+        "dosageFormCode",
+      ],
+      [["Test Product", "medication", "Some PK", "Tablet", "385055001"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should reject pack columns that disagree with inventoryQuantity", async ({
+    page,
+  }) => {
+    await skipInventoryConfig(page);
+
+    const csvPath = createTempCsv(
+      [
+        "name",
+        "type",
+        "product_knowledge_name",
+        "inventoryQuantity",
+        "supplied_item_pack_quantity",
+        "supplied_item_pack_size",
+      ],
+      [["Test Product", "medication", "Some PK", "7", "2", "5"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /inventoryQuantity must equal/i);
     } finally {
       cleanupTempFile(csvPath);
     }

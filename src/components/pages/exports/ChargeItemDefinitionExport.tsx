@@ -1,3 +1,4 @@
+import { monetaryComponentRef } from "@/components/pages/ChargeItemDefinition/utils";
 import ExportCard from "@/components/shared/ExportCard";
 import type { ChargeItemDefinitionRead } from "@/types/billing/chargeItemDefinition/chargeItemDefinition";
 import chargeItemDefinitionApi from "@/types/billing/chargeItemDefinition/chargeItemDefinitionApi";
@@ -14,6 +15,10 @@ const CSV_HEADERS = [
   "purpose",
   "price",
   "category",
+  "mrp",
+  "purchase_price",
+  "tax_codes",
+  "discount_codes",
 ];
 
 export default function ChargeItemDefinitionExport({
@@ -30,10 +35,21 @@ export default function ChargeItemDefinitionExport({
       pathParams={{ facilityId }}
       csvHeaders={CSV_HEADERS}
       mapRow={(item) => {
+        const components = item.price_components ?? [];
         const basePrice =
-          item.price_components?.find(
-            (pc) => pc.monetary_component_type === "base",
+          components.find((pc) => pc.monetary_component_type === "base")
+            ?.amount ?? "";
+        const informational = (code: string) =>
+          components.find(
+            (pc) =>
+              pc.monetary_component_type === "informational" &&
+              pc.code?.code === code,
           )?.amount ?? "";
+        const refs = (type: string) =>
+          components
+            .filter((pc) => pc.monetary_component_type === type)
+            .map(monetaryComponentRef)
+            .join(";");
         const slugValue = stripFacilitySlugPrefix(
           item.slug_config?.slug_value ?? item.slug ?? "",
         );
@@ -44,6 +60,10 @@ export default function ChargeItemDefinitionExport({
           item.purpose ?? "",
           String(basePrice),
           item.category?.title ?? "",
+          String(informational("mrp")),
+          String(informational("purchase_price")),
+          refs("tax"),
+          refs("discount"),
         ];
       }}
       filename={`charge_item_definitions_export_${facilityId}.csv`}

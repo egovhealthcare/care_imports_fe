@@ -8,7 +8,10 @@ import {
   ProductKnowledgeCreate,
   ProductKnowledgeStatus,
   ProductKnowledgeType,
+  ProductName,
   ProductNameTypes,
+  StorageGuideline,
+  UCUM_TIME_UNITS_CODES,
 } from "@/types/inventory/productKnowledge/productKnowledge";
 import { splitCsvList } from "@/Utils/csv";
 import { z } from "zod";
@@ -51,6 +54,8 @@ export const PK_OPTIONAL_HEADERS = [
   "alternateIdentifier",
   "alternateNameType",
   "alternateNameValue",
+  "status",
+  "storageGuidelines",
 ] as const;
 
 export const PK_ALL_HEADERS = [
@@ -61,6 +66,90 @@ export const PK_ALL_HEADERS = [
 // ─── Header Mapping (normalized → canonical) ───────────────────────
 export const PK_HEADER_MAP: Record<string, string> =
   buildHeaderMapping(PK_ALL_HEADERS);
+
+// ─── Multi-value cell parsers ─────────────────────────────────────
+const splitList = (value?: string) =>
+  (value ?? "")
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+const NAME_TYPES = Object.values(ProductNameTypes) as string[];
+
+/**
+ * alternateNameValue is a ;-separated list. alternateNameType is either one
+ * type applied to every name, or a ;-separated list with one type per name.
+ */
+export function parseAlternateNames(
+  types?: string,
+  values?: string,
+): { names: ProductName[] } | { error: string } {
+  const nameList = splitList(values);
+  const typeList = splitList(types);
+  if (nameList.length === 0) return { names: [] };
+  if (typeList.length === 0) {
+    return {
+      error: "alternateNameType is required when alternateNameValue is set",
+    };
+  }
+  const invalid = typeList.find((t) => !NAME_TYPES.includes(t));
+  if (invalid) {
+    return {
+      error: `Invalid alternateNameType '${invalid}'. Valid types: ${NAME_TYPES.join(", ")}`,
+    };
+  }
+  if (typeList.length !== 1 && typeList.length !== nameList.length) {
+    return {
+      error: `alternateNameType must be a single type or one per name (${nameList.length} names, ${typeList.length} types)`,
+    };
+  }
+  return {
+    names: nameList.map((name, i) => ({
+      name_type: (typeList[i] ?? typeList[0]) as ProductNameTypes,
+      name,
+    })),
+  };
+}
+
+/**
+ * storageGuidelines: ;-separated entries of "note|<value> <unit>",
+ * e.g. "Store below 25°C|24 months; Refrigerate after opening|30 days".
+ * Unit is a UCUM time code (min, h, d, wk, mo, a) or its display name.
+ */
+export function parseStorageGuidelines(
+  value?: string,
+): { guidelines: StorageGuideline[] } | { error: string } {
+  const guidelines: StorageGuideline[] = [];
+  for (const entry of splitList(value)) {
+    const [note, duration, ...rest] = entry.split("|").map((p) => p.trim());
+    const match = duration?.match(/^(\d+)\s*([a-zA-Z]+)$/);
+    const unitText = match?.[2].toLowerCase();
+    const unit = UCUM_TIME_UNITS_CODES.find(
+      (u) =>
+        u.code === unitText ||
+        u.display === unitText ||
+        u.display === `${unitText}s`,
+    );
+    if (!note || !match || !unit || rest.length > 0) {
+      return {
+        error: `Invalid storage guideline '${entry}'. Use 'note|<number> <unit>' entries separated by ';' (units: ${UCUM_TIME_UNITS_CODES.map((u) => u.display).join(", ")})`,
+      };
+    }
+    guidelines.push({
+      note,
+      stability_duration: { value: Number(match[1]), unit },
+    });
+  }
+  return { guidelines };
+}
+
+export const formatStorageGuidelines = (guidelines?: StorageGuideline[]) =>
+  (guidelines ?? [])
+    .map(
+      (g) =>
+        `${g.note}|${g.stability_duration.value} ${g.stability_duration.unit.code}`,
+    )
+    .join("; ");
 
 // ─── Zod Schema ────────────────────────────────────────────────────
 export const ProductKnowledgeRowSchema = (facilityId?: string) =>
@@ -93,10 +182,26 @@ export const ProductKnowledgeRowSchema = (facilityId?: string) =>
       routeCode: z.string().optional(),
       routeDisplay: z.string().optional(),
       alternateIdentifier: z.string().optional(),
-      alternateNameType: z.nativeEnum(ProductNameTypes).optional(),
+      alternateNameType: z.string().optional(),
       alternateNameValue: z.string().optional(),
+      status: z
+        .nativeEnum(ProductKnowledgeStatus, {
+          errorMap: () => ({
+            message: `Invalid status. Valid statuses: ${Object.values(ProductKnowledgeStatus).join(", ")}`,
+          }),
+        })
+        .optional(),
+      storageGuidelines: z.string().optional(),
     })
     .superRefine((data, ctx) => {
+      for (const parsed of [
+        parseAlternateNames(data.alternateNameType, data.alternateNameValue),
+        parseStorageGuidelines(data.storageGuidelines),
+      ]) {
+        if ("error" in parsed) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: parsed.error });
+        }
+      }
       if (facilityId && !data.resourceCategory && !data.categorySlug) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -140,12 +245,11 @@ export function toProductKnowledgeCreatePayload(
     name: row.name.trim(),
     ...(facilityId ? { facility: facilityId } : {}),
     product_type: row.productType as ProductKnowledgeType,
-    status: ProductKnowledgeStatus.active,
+    status: row.status ?? ProductKnowledgeStatus.active,
     base_unit: baseUnit,
     ...(categorySlug ? { category: categorySlug } : {}),
     names: [],
     storage_guidelines: [],
-    is_instance_level: false,
   };
 
   // Code (SNOMED)
@@ -190,12 +294,15 @@ export function toProductKnowledgeCreatePayload(
     payload.alternate_identifier = row.alternateIdentifier.trim();
   }
 
-  // Alternate name
-  const alternateNameValue = row.alternateNameValue?.trim();
-  if (row.alternateNameType && alternateNameValue) {
-    payload.names = [
-      { name_type: row.alternateNameType, name: alternateNameValue },
-    ];
+  // Alternate names & storage guidelines (already validated by the schema)
+  const names = parseAlternateNames(
+    row.alternateNameType,
+    row.alternateNameValue,
+  );
+  if ("names" in names) payload.names = names.names;
+  const guidelines = parseStorageGuidelines(row.storageGuidelines);
+  if ("guidelines" in guidelines) {
+    payload.storage_guidelines = guidelines.guidelines;
   }
 
   return payload;
@@ -260,6 +367,7 @@ export const getReviewColumns = (
     accessor: categoryTitle ? () => categoryTitle : "resourceCategory",
   },
   { header: "Slug", accessor: "slug" },
+  { header: "Status", accessor: (row) => row.status ?? "active" },
 ];
 
 // ─── Sample CSV ─────────────────────────────────────────────────────
@@ -279,6 +387,8 @@ export const PK_SAMPLE_CSV = {
     "alternateIdentifier",
     "alternateNameType",
     "alternateNameValue",
+    "status",
+    "storageGuidelines",
   ],
   rows: [
     [
@@ -294,8 +404,10 @@ export const PK_SAMPLE_CSV = {
       "447694001",
       "Respiratory tract route",
       "",
-      "",
-      "",
+      "trade_name;alias",
+      "Forane;Isoflurane USP",
+      "active",
+      "Store below 25°C|24 months; Use within 30 days after opening|30 days",
     ],
   ],
 };

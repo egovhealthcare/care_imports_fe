@@ -44,7 +44,11 @@ export interface SupplyDeliveryBase {
   total_purchase_price?: number;
 }
 
-export interface SupplyDeliveryCreate extends Omit<SupplyDeliveryBase, "id"> {
+export interface SupplyDeliveryCreate extends Omit<
+  SupplyDeliveryBase,
+  "id" | "supplied_item_type"
+> {
+  order: string;
   supplied_item_quantity: string;
   supplied_item?: string; // Product ID
   supplied_inventory_item?: string; // Inventory Item ID

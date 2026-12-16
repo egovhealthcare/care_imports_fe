@@ -114,6 +114,9 @@ export default function SpecimenDefinitionImportNew({
       uploadHints: [
         "Required: title, slug_value, description, type_collected (system/code/display)",
         "Existing items with same slug will be updated",
+        "status: draft, active, or retired (defaults to active)",
+        "collection_quantity_* and container quantities take a value plus a unit system/code/display",
+        "patient_preparation_system/code/display take comma-separated lists of equal length",
       ],
       sampleCsv: SD_SAMPLE_CSV,
     }),

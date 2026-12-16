@@ -26,6 +26,16 @@ export type LocationMode = "instance" | "kind";
 
 export type LocationForm = (typeof LocationFormOptions)[number];
 
+export const InventoryUsageOptions = [
+  "none",
+  "store",
+  "supplier",
+  "consumption",
+  "adjustment",
+] as const;
+
+export type InventoryUsage = (typeof InventoryUsageOptions)[number];
+
 export interface LocationBase {
   status: Status;
   operational_status: OperationalStatus;
@@ -34,6 +44,7 @@ export interface LocationBase {
   location_type?: Code;
   form: LocationForm;
   mode: LocationMode;
+  inventory_usage?: InventoryUsage;
 }
 
 export interface LocationDetail extends LocationBase {

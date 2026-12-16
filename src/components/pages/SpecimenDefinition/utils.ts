@@ -6,6 +6,7 @@ import {
   DurationSpec,
   Preference,
   QuantitySpec,
+  SpecimenCollectionTemplate,
   SpecimenDefinitionCreate,
   SpecimenDefinitionStatus,
   TypeTestedSpec,
@@ -22,7 +23,7 @@ import {
 } from "@/internalTypes/common";
 import { Code } from "@/types/base/code/code";
 import valueSetApi from "@/types/valueSet/valueSetApi";
-import { parseCsvText } from "@/Utils/csv";
+import { parseCsvText, splitCsvList } from "@/Utils/csv";
 import { isUrlSafeSlug } from "@/Utils/slug";
 
 export interface SpecimenDefinitionImportProps {
@@ -37,7 +38,7 @@ export interface SpecimenRow {
   derived_from_uri?: string;
   type_collected: Code;
   patient_preparation: Code[];
-  collection: Code | null;
+  collection: SpecimenCollectionTemplate | null;
   is_derived?: boolean;
   preference?: Preference;
   single_use?: boolean;
@@ -101,8 +102,15 @@ export const SpecimenDefinitionRowSchema = z.object({
   description: z.string().min(1, "Description is required"),
   derived_from_uri: z.string().url("Must be a valid URL").optional(),
   type_collected: CodeSchema,
-  patient_preparation: z.array(CodeSchema).min(0),
-  collection: CodeSchema.optional(),
+  patient_preparation: z.array(CodeSchema),
+  collection: z
+    .object({
+      code: CodeSchema.optional(),
+      quantity: QuantitySpecSchema.optional(),
+      method: CodeSchema.optional(),
+      body_site: CodeSchema.optional(),
+    })
+    .optional(),
   type_tested: TypeTestedSchema.optional(),
 });
 
@@ -192,6 +200,22 @@ function buildOptionalQuantity(
 
 const buildCodeSignature = (code: CodeReference["code"]) =>
   `${code.system}||${code.code}`;
+
+/**
+ * Zip comma-separated system/code/display cells into codes. Missing parts stay
+ * "" so validation reports which entry is incomplete or counts mismatch.
+ */
+function buildCodeList(systems: string, codes: string, displays: string) {
+  const s = splitCsvList(systems);
+  const c = splitCsvList(codes);
+  const d = splitCsvList(displays);
+  return Array.from(
+    { length: Math.max(s.length, c.length, d.length) },
+    (_, i) => ({ system: s[i] ?? "", code: c[i] ?? "", display: d[i] ?? "" }),
+  );
+}
+
+const STATUSES = Object.values(SpecimenDefinitionStatus) as string[];
 
 interface SpecimenProcessedRow {
   rowIndex: number;
@@ -283,6 +307,50 @@ export const parseSpecimenDefinitionCsv = (
       errors,
       "Collection",
     );
+
+    const collectionQuantity = buildOptionalQuantity(
+      getCellValue(row, headerMap, "collection_quantity_value").trim(),
+      getCellValue(row, headerMap, "collection_quantity_unit_system").trim(),
+      getCellValue(row, headerMap, "collection_quantity_unit_code").trim(),
+      getCellValue(row, headerMap, "collection_quantity_unit_display").trim(),
+      errors,
+      "Collection quantity",
+    ) as QuantitySpec | null;
+    if (collectionQuantity && !/^\d+(\.\d+)?$/.test(collectionQuantity.value)) {
+      errors.push("collection_quantity_value must be a number");
+    }
+
+    const collectionMethod = buildOptionalCodeWithErrors(
+      getCellValue(row, headerMap, "collection_method_system").trim(),
+      getCellValue(row, headerMap, "collection_method_code").trim(),
+      getCellValue(row, headerMap, "collection_method_display").trim(),
+      errors,
+      "Collection method",
+    );
+
+    const collectionBodySite = buildOptionalCodeWithErrors(
+      getCellValue(row, headerMap, "collection_body_site_system").trim(),
+      getCellValue(row, headerMap, "collection_body_site_code").trim(),
+      getCellValue(row, headerMap, "collection_body_site_display").trim(),
+      errors,
+      "Collection body site",
+    );
+
+    const patientPreparation = buildCodeList(
+      getCellValue(row, headerMap, "patient_preparation_system"),
+      getCellValue(row, headerMap, "patient_preparation_code"),
+      getCellValue(row, headerMap, "patient_preparation_display"),
+    );
+    if (patientPreparation.some((c) => !c.system || !c.code || !c.display)) {
+      errors.push(
+        "Patient preparation needs the same number of comma-separated systems, codes, and displays",
+      );
+    }
+
+    const statusRaw = getCellValue(row, headerMap, "status").trim();
+    if (statusRaw && !STATUSES.includes(statusRaw)) {
+      errors.push(`status must be one of: ${STATUSES.join(", ")}`);
+    }
 
     const isDerivedRaw = getCellValue(row, headerMap, "is_derived").trim();
     const isDerived = parseBooleanMaster(isDerivedRaw);
@@ -407,12 +475,23 @@ export const parseSpecimenDefinitionCsv = (
       });
     }
 
-    if (collectionCode) {
-      codeReferences.push({
-        signature: buildCodeSignature(collectionCode),
-        label: "Collection",
-        code: collectionCode,
-      });
+    const optionalRefs: [Code | null | undefined, string][] = [
+      [collectionCode, "Collection"],
+      [collectionQuantity?.unit, "Collection quantity unit"],
+      [collectionMethod, "Collection method"],
+      [collectionBodySite, "Collection body site"],
+      ...patientPreparation.map(
+        (c) => [c, "Patient preparation"] as [Code, string],
+      ),
+    ];
+    for (const [code, label] of optionalRefs) {
+      if (code?.system && code.code) {
+        codeReferences.push({
+          signature: buildCodeSignature(code),
+          label,
+          code,
+        });
+      }
     }
 
     if (retentionTime?.unit) {
@@ -450,7 +529,8 @@ export const parseSpecimenDefinitionCsv = (
     const data: SpecimenRow = {
       title,
       slug_value: slugValue,
-      status: SpecimenDefinitionStatus.active,
+      status: (statusRaw ||
+        SpecimenDefinitionStatus.active) as SpecimenDefinitionStatus,
       description,
       derived_from_uri: derivedFromUri || undefined,
       type_collected: typeCollected || {
@@ -458,8 +538,19 @@ export const parseSpecimenDefinitionCsv = (
         code: "",
         display: "",
       },
-      patient_preparation: [],
-      collection: collectionCode,
+      patient_preparation: patientPreparation,
+      collection:
+        collectionCode ||
+        collectionQuantity ||
+        collectionMethod ||
+        collectionBodySite
+          ? {
+              code: collectionCode,
+              quantity: collectionQuantity,
+              method: collectionMethod,
+              body_site: collectionBodySite,
+            }
+          : null,
       is_derived: isDerived,
       preference: preferenceRaw ? preference : undefined,
       single_use: singleUse,
@@ -630,8 +721,8 @@ export function toSpecimenDefinitionDatapoint(
     description: row.description,
     derived_from_uri: row.derived_from_uri || undefined,
     type_collected: row.type_collected,
-    patient_preparation: [],
-    collection: row.collection ? { code: row.collection } : undefined,
+    patient_preparation: row.patient_preparation ?? [],
+    collection: row.collection ?? undefined,
     type_tested: typeTested,
   };
 
@@ -655,7 +746,7 @@ export function toSpecimenDefinitionCsvPayload(
     derived_from_uri: row.derived_from_uri || undefined,
     type_collected: row.type_collected,
     patient_preparation: row.patient_preparation ?? [],
-    collection: row.collection ? { code: row.collection } : undefined,
+    collection: row.collection,
     type_tested: row.type_tested
       ? {
           is_derived: row.type_tested.is_derived,
@@ -714,10 +805,24 @@ export const SD_REQUIRED_HEADERS = [
 ] as const;
 
 export const SD_OPTIONAL_HEADERS = [
+  "status",
   "derived_from_uri",
   "collection_system",
   "collection_code",
   "collection_display",
+  "collection_quantity_value",
+  "collection_quantity_unit_system",
+  "collection_quantity_unit_code",
+  "collection_quantity_unit_display",
+  "collection_method_system",
+  "collection_method_code",
+  "collection_method_display",
+  "collection_body_site_system",
+  "collection_body_site_code",
+  "collection_body_site_display",
+  "patient_preparation_system",
+  "patient_preparation_code",
+  "patient_preparation_display",
   "is_derived",
   "preference",
   "single_use",
@@ -794,11 +899,39 @@ export function parseSpecimenDefinitionRow(
     get("type_collected_display"),
   );
 
-  const collection = buildCode(
+  const collectionCode = buildCode(
     get("collection_system"),
     get("collection_code"),
     get("collection_display"),
   );
+  const collectionQuantity = buildQuantity(
+    get("collection_quantity_value"),
+    get("collection_quantity_unit_system"),
+    get("collection_quantity_unit_code"),
+    get("collection_quantity_unit_display"),
+  );
+  const collectionMethod = buildCode(
+    get("collection_method_system"),
+    get("collection_method_code"),
+    get("collection_method_display"),
+  );
+  const collectionBodySite = buildCode(
+    get("collection_body_site_system"),
+    get("collection_body_site_code"),
+    get("collection_body_site_display"),
+  );
+  const collection =
+    collectionCode ||
+    collectionQuantity ||
+    collectionMethod ||
+    collectionBodySite
+      ? {
+          code: collectionCode,
+          quantity: collectionQuantity,
+          method: collectionMethod,
+          body_site: collectionBodySite,
+        }
+      : undefined;
 
   const retentionTime = buildQuantity(
     get("retention_value"),
@@ -883,10 +1016,15 @@ export function parseSpecimenDefinitionRow(
   return {
     title: get("title"),
     slug_value: get("slug_value"),
+    status: get("status") || undefined,
     description: get("description"),
     derived_from_uri: derivedFromUri,
     type_collected: typeCollected,
-    patient_preparation: [],
+    patient_preparation: buildCodeList(
+      get("patient_preparation_system"),
+      get("patient_preparation_code"),
+      get("patient_preparation_display"),
+    ),
     collection,
     type_tested: typeTested,
   };
@@ -920,7 +1058,13 @@ function getRowCodes(
   };
 
   add(row.type_collected, "Type Collected");
-  add(row.collection, "Collection");
+  add(row.collection?.code, "Collection");
+  add(row.collection?.quantity?.unit, "Collection Quantity Unit");
+  add(row.collection?.method, "Collection Method");
+  add(row.collection?.body_site, "Collection Body Site");
+  for (const code of row.patient_preparation) {
+    add(code, "Patient Preparation");
+  }
   if (row.type_tested) {
     add(row.type_tested.container?.cap, "Container Cap");
     add(row.type_tested.retention_time?.unit, "Retention Time Unit");
@@ -1000,10 +1144,24 @@ export const SD_SAMPLE_CSV = {
       "http://terminology.hl7.org/CodeSystem/v2-0487",
       "ACNFLD",
       "Fluid, Acne",
+      "active",
       "",
       "http://snomed.info/sct",
       "278450005",
-      "Finger stick",
+      "Finger-prick sampling",
+      "5",
+      "http://unitsofmeasure.org",
+      "mL",
+      "milliliter",
+      "http://snomed.info/sct",
+      "129316008",
+      "Aspiration - action",
+      "http://snomed.info/sct",
+      "53075003",
+      "Distal phalanx of hallux",
+      "http://snomed.info/sct",
+      "726054005",
+      "After fasting",
       "true",
       "preferred",
       "true",

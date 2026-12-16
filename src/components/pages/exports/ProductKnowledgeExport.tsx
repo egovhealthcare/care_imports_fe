@@ -1,3 +1,4 @@
+import { formatStorageGuidelines } from "@/components/pages/ProductKnowledge/utils";
 import ExportCard from "@/components/shared/ExportCard";
 import type { ProductKnowledgeBase } from "@/types/inventory/productKnowledge/productKnowledge";
 import productKnowledgeApi from "@/types/inventory/productKnowledge/productKnowledgeApi";
@@ -25,6 +26,8 @@ const CSV_HEADERS = [
   "alternateIdentifier",
   "alternateNameType",
   "alternateNameValue",
+  "status",
+  "storageGuidelines",
 ];
 
 export default function ProductKnowledgeExport({
@@ -50,7 +53,7 @@ export default function ProductKnowledgeExport({
         const routeCodes = routes.map((r) => r.code ?? "").join(",");
         const routeDisplays = routes.map((r) => r.display ?? "").join(",");
 
-        const altName = item.names?.[0];
+        const names = item.names ?? [];
 
         return [
           item.category?.title ?? "",
@@ -65,8 +68,10 @@ export default function ProductKnowledgeExport({
           routeCodes,
           routeDisplays,
           item.alternate_identifier ?? "",
-          altName?.name_type ?? "",
-          altName?.name ?? "",
+          names.map((n) => n.name_type).join(";"),
+          names.map((n) => n.name).join(";"),
+          item.status ?? "",
+          formatStorageGuidelines(item.storage_guidelines),
         ];
       }}
       filename={`product_knowledge_export_${facilityId ? facilityId : "instance"}.csv`}

@@ -19,6 +19,16 @@ test.use({ storageState: "tests/.auth/user.json" });
 let testCategorySlug: string;
 let testCategoryTitle: string;
 
+interface MonetaryComponent {
+  monetary_component_type: string;
+  code?: { code: string };
+  amount?: string | null;
+  factor?: string | null;
+}
+interface PriceComponents {
+  price_components: MonetaryComponent[];
+}
+
 async function enterCategory(page: Page) {
   await page
     .getByRole("textbox", { name: "e.g. Consultation Charges" })
@@ -329,6 +339,118 @@ test.describe("Charge Item Definition Import", () => {
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);
       await expectImportSuccess(page);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+  test("should import mrp and purchase price as informational components", async ({
+    page,
+    request,
+  }) => {
+    const suffix = Date.now();
+    const slug = `mrp-cid-${suffix}`;
+    const csvPath = createTempCsv(
+      ["title", "slug_value", "price", "mrp", "purchase_price"],
+      [[`MRP CID ${suffix}`, slug, "120", "150", "90.5"]],
+    );
+
+    try {
+      await enterCategory(page);
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const facility = getFacility();
+      const created = await fetchApiResults<PriceComponents>(
+        request,
+        `charge_item_definition/f-${facility.id}-${slug}/`,
+        { facilityId: facility.id, paginated: false },
+      );
+      const informational = (code: string) =>
+        created.price_components.find(
+          (c) =>
+            c.monetary_component_type === "informational" &&
+            c.code?.code === code,
+        );
+      expect(Number(informational("mrp")?.amount)).toBe(150);
+      expect(Number(informational("purchase_price")?.amount)).toBe(90.5);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should show error for non-numeric mrp", async ({ page }) => {
+    const csvPath = createTempCsv(
+      ["title", "slug_value", "price", "mrp"],
+      [["Bad MRP", "bad-mrp", "100", "abc"]],
+    );
+
+    try {
+      await enterCategory(page);
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /mrp must be a non-negative number/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should show error for unknown tax code", async ({ page }) => {
+    const csvPath = createTempCsv(
+      ["title", "slug_value", "price", "tax_codes"],
+      [["Bad Tax", "bad-tax", "100", "no-such-tax@7"]],
+    );
+
+    try {
+      await enterCategory(page);
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /not configured on this facility/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should import tax codes configured on the instance", async ({
+    page,
+    request,
+  }) => {
+    const facility = getFacility();
+    const facilityData = await fetchApiResults<{
+      instance_tax_monetary_components: MonetaryComponent[];
+    }>(request, `/api/v1/facility/${facility.id}/`, { paginated: false });
+    const tax = facilityData.instance_tax_monetary_components.find(
+      (c) => c.code?.code && c.factor != null,
+    );
+    test.skip(!tax, "No instance tax components configured");
+
+    const ref = `${tax!.code!.code}@${Number(tax!.factor)}`;
+    const suffix = Date.now();
+    const slug = `tax-cid-${suffix}`;
+    const csvPath = createTempCsv(
+      ["title", "slug_value", "price", "tax_codes"],
+      [[`Tax CID ${suffix}`, slug, "100", ref]],
+    );
+
+    try {
+      await enterCategory(page);
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const created = await fetchApiResults<PriceComponents>(
+        request,
+        `charge_item_definition/f-${facility.id}-${slug}/`,
+        { facilityId: facility.id, paginated: false },
+      );
+      const taxes = created.price_components.filter(
+        (c) => c.monetary_component_type === "tax",
+      );
+      expect(taxes).toHaveLength(1);
+      expect(taxes[0].code?.code).toBe(tax!.code!.code);
+      expect(Number(taxes[0].factor)).toBe(Number(tax!.factor));
     } finally {
       cleanupTempFile(csvPath);
     }
