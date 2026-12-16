@@ -1,4 +1,8 @@
-import { LocationForm } from "@/types/location/location";
+import {
+  InventoryUsage,
+  InventoryUsageOptions,
+  LocationForm,
+} from "@/types/location/location";
 import { normalize } from "@/Utils/importHelpers";
 import { z } from "zod";
 
@@ -61,6 +65,7 @@ export const LocationRowSchema = z.object({
   name: z.string().min(1, "Location name is required"),
   type: z.string().min(1, "Location type is required"),
   description: z.string().optional(),
+  inventory_usage: z.string().optional(),
   path: z.string().min(1, "Path is required"),
   departments: z.array(z.string()).optional(),
 });
@@ -157,6 +162,24 @@ export function findInvalidTypes(
   return errors;
 }
 
+// ─── Detect Invalid Inventory Usage ────────────────────────────────
+export function findInvalidInventoryUsage(
+  rows: LocationRow[],
+): LocationValidationError[] {
+  return rows
+    .filter(
+      (row) =>
+        row.inventory_usage &&
+        !InventoryUsageOptions.includes(
+          normalize(row.inventory_usage) as InventoryUsage,
+        ),
+    )
+    .map((row) => ({
+      identifier: normalize(row.path),
+      reason: `Invalid inventory usage "${row.inventory_usage}". Valid values: ${InventoryUsageOptions.join(", ")}`,
+    }));
+}
+
 // ─── Detect Circular References ────────────────────────────────────
 // With path-based hierarchy, circular references are impossible:
 // parent is always a strict prefix of the child path
@@ -167,6 +190,7 @@ export function validateLocationRows(
 ): LocationValidationError[] {
   return [
     ...findInvalidTypes(rows),
+    ...findInvalidInventoryUsage(rows),
     ...findDuplicates(rows),
     ...findMissingParents(rows),
     ...findInvalidDepartmentAssignments(rows),
@@ -198,6 +222,7 @@ export function toLocationCreatePayload(row: LocationRow): {
   operational_status: "U";
   description: string;
   organizations: string[];
+  inventory_usage?: InventoryUsage;
 } {
   const normalized = normalize(row.type);
   const form = mapLabelToForm(normalized as LocationType);
@@ -209,6 +234,10 @@ export function toLocationCreatePayload(row: LocationRow): {
     operational_status: "U",
     description: row.description?.trim() || "",
     organizations: [],
+    // Blank leaves the backend default ("none").
+    ...(row.inventory_usage && {
+      inventory_usage: normalize(row.inventory_usage) as InventoryUsage,
+    }),
   };
 }
 
@@ -221,6 +250,7 @@ export const LOCATION_SAMPLE_CSV = {
     "Ward",
     "type",
     "description",
+    "inventory_usage",
     "Bed",
     "type",
     "description",
@@ -234,6 +264,7 @@ export const LOCATION_SAMPLE_CSV = {
       "ICU",
       "ward",
       "Intensive Care Unit",
+      "consumption",
       "Bed 1",
       "bed",
       "ICU Bed 1",
@@ -246,6 +277,7 @@ export const LOCATION_SAMPLE_CSV = {
       "ICU",
       "ward",
       "",
+      "consumption",
       "Bed 2",
       "bed",
       "ICU Bed 2",
@@ -258,6 +290,7 @@ export const LOCATION_SAMPLE_CSV = {
       "General Ward",
       "ward",
       "General patient ward",
+      "",
       "Bed 1",
       "bed",
       "",
@@ -273,50 +306,81 @@ export const LOCATION_SAMPLE_CSV = {
       "",
       "",
       "",
+      "",
+      "Administration",
+    ],
+    [
+      "Annex",
+      "building",
+      "",
+      "Pharmacy",
+      "room",
+      "Main pharmacy store",
+      "store",
+      "",
+      "",
+      "",
       "Administration",
     ],
   ],
 };
 
 // ─── Flatten Hierarchical CSV to Flat Rows ─────────────────────────
+const LEVEL_FIELDS = ["type", "description", "inventory_usage"] as const;
+type LevelField = (typeof LEVEL_FIELDS)[number];
+type LevelColumns = { name: number } & Partial<Record<LevelField, number>>;
+
 /**
- * Converts hierarchical CSV (location/type/desc × N levels + optional department)
- * to flat LocationRow[] with path-based identification.
+ * Map headers to levels. A type, description or inventory_usage column
+ * (optionally numbered, as exports write them: type_2) belongs to the level
+ * before it; any other column except department starts a new level.
+ */
+function parseLevelColumns(headers: string[]) {
+  const levels: LevelColumns[] = [];
+  let department: number | undefined;
+  headers.forEach((header, index) => {
+    const key = normalize(header).replace(/_\d+$/, "");
+    if (key === "department") {
+      department = index;
+    } else if (LEVEL_FIELDS.includes(key as LevelField) && levels.length) {
+      levels[levels.length - 1][key as LevelField] = index;
+    } else {
+      levels.push({ name: index });
+    }
+  });
+  return { levels, department };
+}
+
+/**
+ * Converts hierarchical CSV (location, type, description, optional
+ * inventory_usage × N levels + optional department) to flat LocationRow[]
+ * with path-based identification.
  */
 export function flattenLocationCsv(
   headers: string[],
   rows: string[][],
 ): LocationRow[] {
-  // Check if last header is "department"
-  const hasDeptHeader =
-    headers[headers.length - 1]?.trim().toLowerCase() === "department";
-  const locationHeaders = hasDeptHeader ? headers.slice(0, -1) : headers;
+  const { levels, department } = parseLevelColumns(headers);
 
-  // Each level has 3 columns: name, type, description
-  const levels = Math.floor(locationHeaders.length / 3);
-
-  if (levels === 0) {
+  if (levels.length === 0 || levels.some((level) => level.type === undefined)) {
     throw new Error(
-      "CSV format invalid. Expected groups of 3 columns: location, type, description",
+      "CSV format invalid. Each location column must be followed by type, description and optionally inventory_usage columns",
     );
   }
 
   const seen = new Map<string, LocationRow>(); // Dedupe by normalized path
+  const cell = (row: string[], index?: number) =>
+    index === undefined ? "" : row[index]?.trim() || "";
 
   for (const row of rows) {
     if (row.length === 0 || !row[0]?.trim()) continue;
 
-    const deptValue = hasDeptHeader ? row[row.length - 1] : undefined;
-    const deptNames = parseDepartmentNames(deptValue);
+    const deptNames = parseDepartmentNames(cell(row, department));
     const pathParts: string[] = [];
 
-    for (let level = 0; level < levels; level++) {
-      const offset = level * 3;
-      const name = row[offset]?.trim();
+    for (const level of levels) {
+      const name = cell(row, level.name);
       if (!name) break;
-
-      const type = row[offset + 1]?.trim().toLowerCase() || "room";
-      const desc = row[offset + 2]?.trim() || "";
 
       pathParts.push(name);
       const path = pathParts.join("/");
@@ -325,8 +389,9 @@ export function flattenLocationCsv(
       if (!seen.has(key)) {
         seen.set(key, {
           name,
-          type,
-          description: desc,
+          type: cell(row, level.type).toLowerCase() || "room",
+          description: cell(row, level.description),
+          inventory_usage: cell(row, level.inventory_usage) || undefined,
           path,
           departments: deptNames, // Keep departments for validation; invalid ones will error
         });

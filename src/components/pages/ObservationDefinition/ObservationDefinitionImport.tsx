@@ -3,9 +3,11 @@ import { useCallback, useMemo, useState } from "react";
 
 import { ImportFlow } from "@/components/imports";
 import {
+  getReferencedValuesets,
   OBS_DEF_REVIEW_COLUMNS,
   parseMasterCsvToRows,
   toObservationDefinitionDatapoint,
+  withInterpretationColumns,
   type ObservationDefinitionRow,
 } from "@/components/pages/ObservationDefinition/utils";
 import MasterDataFileSelector from "@/components/shared/MasterDataFileSelector";
@@ -22,6 +24,7 @@ import { disableOverride } from "@/config";
 import { useMasterDataAvailability } from "@/hooks/useMasterDataAvailability";
 import type { ImportConfig, ProcessedRow } from "@/internalTypes/importConfig";
 import observationDefinitionApi from "@/types/emr/observationDefinition/observationDefinitionApi";
+import valueSetApi from "@/types/valueSet/valueSetApi";
 import { batchFetchAll } from "@/Utils/importHelpers";
 import {
   generateSampleComponentsCsv,
@@ -63,8 +66,41 @@ function detectCsvPair(
   return { defsCsvText, compCsvText };
 }
 
+const sampleFastingGlucoseRange = (
+  display: string,
+  min: string,
+  max: string,
+  code: string,
+  highlight: string,
+): Record<string, string> => ({
+  title: "Fasting Blood Sugar",
+  slug_value: "fasting-blood-sugar",
+  range_display: display,
+  range_min: min,
+  range_max: max,
+  range_code: code,
+  range_highlight: highlight,
+});
+
+// Root-level ranges for the sample's "fasting-blood-sugar" definition
+const SAMPLE_FASTING_GLUCOSE_RANGES = [
+  sampleFastingGlucoseRange("Low", "", "3.9", "L", "true"),
+  sampleFastingGlucoseRange("Normal", "3.9", "5.5", "N", "false"),
+  sampleFastingGlucoseRange("High", "5.5", "", "H", "true"),
+];
+
+const INTERPRETATION_HINTS = [
+  "Range rows: each row is one band (range_display + range_min/range_max); rows with the same age/gender condition form one qualified range.",
+  "Optional band columns: range_highlight (true/false), range_code (FHIR interpretation code, e.g. N/H/L/HH/LL), range_icon, range_color.",
+  "Coded values: put a valueset slug in range_valueset (instead of range_min/range_max), or use normal_coded_value_set / critical_coded_value_set / abnormal_coded_value_set. Valuesets must already exist.",
+  "default_interpretation_display / default_interpretation_highlight apply when no band matches.",
+];
+
 function downloadSampleCsvs() {
-  const defsCsv = generateSampleDefinitionsCsv();
+  const defsCsv = withInterpretationColumns(
+    generateSampleDefinitionsCsv(),
+    SAMPLE_FASTING_GLUCOSE_RANGES,
+  );
   const defsBlob = new Blob([defsCsv], { type: "text/csv" });
   const defsUrl = window.URL.createObjectURL(defsBlob);
   const defsLink = document.createElement("a");
@@ -73,7 +109,7 @@ function downloadSampleCsvs() {
   defsLink.click();
   window.URL.revokeObjectURL(defsUrl);
 
-  const compCsv = generateSampleComponentsCsv();
+  const compCsv = withInterpretationColumns(generateSampleComponentsCsv());
   const compBlob = new Blob([compCsv], { type: "text/csv" });
   const compUrl = window.URL.createObjectURL(compBlob);
   const compLink = document.createElement("a");
@@ -112,6 +148,22 @@ export default function ObservationDefinitionImportNew({
     Set<string>
   > = useMemo(() => {
     let existingSlugsCache: Set<string> | null = null;
+    let valuesetSlugs: Promise<Set<string>> | null = null;
+
+    // The backend stores valueset slugs without checking them, and an unknown
+    // slug fails later when observations are interpreted — so check here.
+    const assertValuesetsExist = async (row: ObservationDefinitionRow) => {
+      const slugs = getReferencedValuesets(row);
+      if (slugs.length === 0) return;
+      valuesetSlugs ??= batchFetchAll<{ slug: string }>(valueSetApi.list).then(
+        (results) => new Set(results.map((v) => v.slug)),
+      );
+      const known = await valuesetSlugs;
+      const missing = slugs.filter((slug) => !known.has(slug));
+      if (missing.length > 0) {
+        throw new Error(`Valueset not found: ${missing.join(", ")}`);
+      }
+    };
 
     return {
       resourceName: "Observation Definition",
@@ -139,6 +191,7 @@ export default function ObservationDefinitionImportNew({
 
       createResource: async (row) => {
         if (!facilityId) return;
+        await assertValuesetsExist(row);
         await mutate(observationDefinitionApi.createObservationDefinition)(
           toObservationDefinitionDatapoint(row, facilityId),
         );
@@ -146,6 +199,7 @@ export default function ObservationDefinitionImportNew({
 
       updateResource: async (existingSlug, row) => {
         if (!facilityId) return;
+        await assertValuesetsExist(row);
         await mutate(observationDefinitionApi.updateObservationDefinition, {
           pathParams: { observationSlug: existingSlug },
         })(toObservationDefinitionDatapoint(row, facilityId, existingSlug));
@@ -304,6 +358,12 @@ export default function ObservationDefinitionImportNew({
                   </Button>
                 </div>
               </label>
+            </div>
+
+            <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+              {INTERPRETATION_HINTS.map((hint) => (
+                <p key={hint}>{hint}</p>
+              ))}
             </div>
 
             {uploadedFileName && (

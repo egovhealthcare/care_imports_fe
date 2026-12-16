@@ -10,6 +10,8 @@ import type { Code } from "@/types/base/code/code";
 import type { Condition } from "@/types/base/condition/condition";
 import { ConditionOperation } from "@/types/base/condition/condition";
 import type {
+  CustomValueSet,
+  Interpretation,
   NumericRange,
   QualifiedRange,
 } from "@/types/base/qualifiedRange/qualifiedRange";
@@ -24,6 +26,7 @@ import {
   QuestionType,
 } from "@/types/emr/observationDefinition/observationDefinition";
 import { parseCsvText } from "@/Utils/csv";
+import { toCsvString } from "@/Utils/export";
 import { formatCode } from "@/Utils/importHelpers";
 import { z } from "zod";
 
@@ -84,22 +87,134 @@ const VALID_GENDERS = ["male", "female", "transgender", "non_binary"] as const;
 
 const VALID_AGE_OPS = ["years", "months", "days"] as const;
 
-// ─── Shared Range Types & Helpers ──────────────────────────────────
-
-export type RangeBand = {
-  display: string;
-  min: string;
-  max: string;
-  csvRow: number;
+const BOOL_VALUES: Record<string, boolean> = {
+  true: true,
+  yes: true,
+  "1": true,
+  false: false,
+  no: false,
+  "0": false,
 };
 
-export type InterpGroup = {
+// FHIR v3 ObservationInterpretation codes (N, H, L, HH, LL, A, ...) — what
+// care_fe reads to derive severity/direction from an interpretation.
+const INTERPRETATION_CODE_SYSTEM =
+  "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation";
+
+// ─── Range / Interpretation Columns ────────────────────────────────
+// Shared by the definitions CSV (root-level qualified ranges) and the
+// components CSV. Each row is one band; rows sharing the same age/gender
+// condition form one qualified range.
+
+const BASE_RANGE_COLUMNS = {
+  ageMin: "age_min",
+  ageMax: "age_max",
+  ageOp: "age_op",
+  gender: "gender",
+  rangeDisplay: "range_display",
+  rangeMin: "range_min",
+  rangeMax: "range_max",
+} as const;
+
+const INTERPRETATION_COLUMNS = {
+  // Per band: a band with range_valueset is a valueset interpretation
+  // instead of a numeric range
+  rangeValueset: "range_valueset",
+  rangeHighlight: "range_highlight",
+  rangeCode: "range_code",
+  rangeIcon: "range_icon",
+  rangeColor: "range_color",
+  // Per age/gender condition group (column names match the backend fields)
+  normalValueset: "normal_coded_value_set",
+  criticalValueset: "critical_coded_value_set",
+  abnormalValueset: "abnormal_coded_value_set",
+  defaultDisplay: "default_interpretation_display",
+  defaultHighlight: "default_interpretation_highlight",
+} as const;
+
+const RANGE_COLUMNS = { ...BASE_RANGE_COLUMNS, ...INTERPRETATION_COLUMNS };
+
+/** Interpretation columns appended after the base range columns in both CSVs. */
+export const INTERPRETATION_CSV_HEADERS = Object.values(INTERPRETATION_COLUMNS);
+
+type RangeFields = Record<keyof typeof RANGE_COLUMNS, string>;
+
+const CODED_VALUESET_FIELDS = [
+  "normalValueset",
+  "criticalValueset",
+  "abnormalValueset",
+] as const;
+
+const GROUP_FIELDS = [
+  ...CODED_VALUESET_FIELDS,
+  "defaultDisplay",
+  "defaultHighlight",
+] as const;
+
+const BAND_ATTRIBUTE_FIELDS = [
+  "rangeValueset",
+  "rangeHighlight",
+  "rangeCode",
+  "rangeIcon",
+  "rangeColor",
+] as const;
+
+type RowError = { csvRow: number; message: string; slug?: string };
+
+export type InterpretationPayload = Interpretation & {
+  icon?: string;
+  color?: string;
+};
+
+/** Backend ValueSetInterpretationSpec — note the backend field is `valuset`. */
+export type ValuesetInterpretationPayload = {
+  interpretation: InterpretationPayload;
+  valuset: string;
+};
+
+type RangeBand = {
+  min: string;
+  max: string;
+  valueset: string;
+  interpretation: InterpretationPayload;
+};
+
+type InterpGroup = {
   ageMin: string;
   ageMax: string;
   ageOp: string;
   gender: string;
   bands: RangeBand[];
+  groupFields: Partial<Pick<RangeFields, (typeof GROUP_FIELDS)[number]>>;
 };
+
+function readRangeFields(get: (key: string) => string): RangeFields {
+  return Object.fromEntries(
+    Object.entries(RANGE_COLUMNS).map(([field, header]) => [
+      field,
+      get(header),
+    ]),
+  ) as RangeFields;
+}
+
+function buildInterpretation(fields: {
+  display: string;
+  highlight?: string;
+  code?: string;
+  icon?: string;
+  color?: string;
+}): InterpretationPayload {
+  const { display, highlight, code, icon, color } = fields;
+  return {
+    display,
+    ...(highlight ? { highlight: BOOL_VALUES[highlight.toLowerCase()] } : {}),
+    ...(code
+      ? { code: { system: INTERPRETATION_CODE_SYSTEM, code, display } }
+      : {}),
+    ...(icon ? { icon } : {}),
+    ...(color ? { color } : {}),
+  };
+}
 
 const buildConditionKey = (
   ageMin: string,
@@ -108,86 +223,110 @@ const buildConditionKey = (
   gender: string,
 ): string => [ageMin, ageMax, ageOp, gender].join("|");
 
-export function validateRangeFields(fields: {
-  ageMin: string;
-  ageMax: string;
-  ageOp: string;
-  gender: string;
-  rangeDisplay: string;
-  rangeMin: string;
-  rangeMax: string;
-}): string | null {
-  const { ageMin, ageMax, ageOp, gender, rangeDisplay, rangeMin, rangeMax } =
-    fields;
-
-  if ((ageMin || ageMax) && !ageOp) {
+function validateRangeFields(f: RangeFields): string | null {
+  if ((f.ageMin || f.ageMax) && !f.ageOp) {
     return "age_op is required when age_min/age_max is set";
   }
-  if (ageOp && !VALID_AGE_OPS.includes(ageOp.toLowerCase() as never)) {
-    return `Invalid age_op "${ageOp}" (must be years/months/days)`;
+  if (f.ageOp && !VALID_AGE_OPS.includes(f.ageOp.toLowerCase() as never)) {
+    return `Invalid age_op "${f.ageOp}" (must be years/months/days)`;
   }
-  if (gender && !VALID_GENDERS.includes(gender.toLowerCase() as never)) {
-    return `Invalid gender "${gender}" (must be male/female/transgender/non_binary)`;
+  if (f.gender && !VALID_GENDERS.includes(f.gender.toLowerCase() as never)) {
+    return `Invalid gender "${f.gender}" (must be male/female/transgender/non_binary)`;
   }
-  if (rangeDisplay) {
-    if (rangeMin && rangeMax && Number(rangeMin) > Number(rangeMax)) {
+  if (f.rangeDisplay) {
+    if (f.rangeMin && f.rangeMax && Number(f.rangeMin) > Number(f.rangeMax)) {
       return "Range min must be ≤ max";
     }
+  }
+  for (const key of ["rangeHighlight", "defaultHighlight"] as const) {
+    if (f[key] && !(f[key].toLowerCase() in BOOL_VALUES)) {
+      return `Invalid ${RANGE_COLUMNS[key]} "${f[key]}" (must be true/false)`;
+    }
+  }
+  if (!f.rangeDisplay) {
+    const set = BAND_ATTRIBUTE_FIELDS.filter((key) => f[key]);
+    if (set.length > 0) {
+      return `range_display is required when ${set.map((key) => RANGE_COLUMNS[key]).join("/")} is set`;
+    }
+  }
+  if (f.rangeValueset && (f.rangeMin || f.rangeMax)) {
+    return "range_valueset cannot be combined with range_min/range_max";
   }
   return null;
 }
 
-export function addRangeBandToGroup(
+/** Adds the row to its condition group; returns an error if it conflicts with the group. */
+function addRangeBandToGroup(
   interpretations: Map<string, InterpGroup>,
-  fields: {
-    ageMin: string;
-    ageMax: string;
-    ageOp: string;
-    gender: string;
-    rangeDisplay: string;
-    rangeMin: string;
-    rangeMax: string;
-    csvRow: number;
-  },
-): void {
-  const {
-    ageMin,
-    ageMax,
-    ageOp,
-    gender,
-    rangeDisplay,
-    rangeMin,
-    rangeMax,
-    csvRow,
-  } = fields;
-  const condKey = buildConditionKey(ageMin, ageMax, ageOp, gender);
+  f: RangeFields,
+): string | null {
+  const condKey = buildConditionKey(f.ageMin, f.ageMax, f.ageOp, f.gender);
+  const group = interpretations.get(condKey) ?? {
+    ageMin: f.ageMin,
+    ageMax: f.ageMax,
+    ageOp: f.ageOp.toLowerCase(),
+    gender: f.gender.toLowerCase(),
+    bands: [],
+    groupFields: {},
+  };
+  interpretations.set(condKey, group);
 
-  if (!interpretations.has(condKey)) {
-    interpretations.set(condKey, {
-      ageMin,
-      ageMax,
-      ageOp: ageOp.toLowerCase(),
-      gender: gender.toLowerCase(),
-      bands: [],
+  for (const key of GROUP_FIELDS) {
+    const previous = group.groupFields[key];
+    if (f[key] && previous && f[key] !== previous) {
+      return `${RANGE_COLUMNS[key]} "${f[key]}" conflicts with "${previous}" from an earlier row with the same age/gender condition`;
+    }
+  }
+
+  const hasNumeric =
+    (!!f.rangeDisplay && !f.rangeValueset) ||
+    group.bands.some((b) => !b.valueset);
+  const hasCoded =
+    !!f.rangeValueset ||
+    group.bands.some((b) => b.valueset) ||
+    CODED_VALUESET_FIELDS.some((key) => f[key] || group.groupFields[key]);
+  if (hasNumeric && hasCoded) {
+    return "Cannot mix numeric ranges (range_min/range_max) with valuesets for the same age/gender condition";
+  }
+
+  for (const key of GROUP_FIELDS) {
+    if (f[key]) group.groupFields[key] = f[key];
+  }
+  if (f.rangeDisplay) {
+    group.bands.push({
+      min: f.rangeMin,
+      max: f.rangeMax,
+      valueset: f.rangeValueset,
+      interpretation: buildInterpretation({
+        display: f.rangeDisplay,
+        highlight: f.rangeHighlight,
+        code: f.rangeCode,
+        icon: f.rangeIcon,
+        color: f.rangeColor,
+      }),
     });
   }
-  if (rangeDisplay) {
-    interpretations.get(condKey)!.bands.push({
-      display: rangeDisplay,
-      min: rangeMin,
-      max: rangeMax,
-      csvRow,
-    });
-  }
+  return null;
 }
 
-export function buildQualifiedRangesFromGroups(
+function buildQualifiedRangesFromGroups(
   interpretations: Map<string, InterpGroup>,
 ): QualifiedRange[] {
   const qualifiedRanges: QualifiedRange[] = [];
 
   for (const interp of interpretations.values()) {
-    if (interp.bands.length === 0) continue;
+    const numericBands = interp.bands.filter((b) => !b.valueset);
+    const valuesetBands = interp.bands.filter((b) => b.valueset);
+    const { defaultDisplay, defaultHighlight } = interp.groupFields;
+    const codedValuesets = Object.fromEntries(
+      CODED_VALUESET_FIELDS.filter((key) => interp.groupFields[key]).map(
+        (key) => [RANGE_COLUMNS[key], interp.groupFields[key]],
+      ),
+    );
+    const isCoded =
+      valuesetBands.length > 0 || Object.keys(codedValuesets).length > 0;
+    const hasDefault = !!(defaultDisplay || defaultHighlight);
+    if (numericBands.length === 0 && !isCoded && !hasDefault) continue;
 
     const conditions: Condition[] = [];
 
@@ -210,15 +349,38 @@ export function buildQualifiedRangesFromGroups(
       });
     }
 
-    const rangeBands: NumericRange[] = interp.bands.map((b) => ({
-      interpretation: { display: b.display },
+    const rangeBands: NumericRange[] = numericBands.map((b) => ({
+      interpretation: b.interpretation,
       ...(b.min ? { min: b.min } : {}),
       ...(b.max ? { max: b.max } : {}),
     }));
+    const valuesetInterpretations: ValuesetInterpretationPayload[] =
+      valuesetBands.map((b) => ({
+        interpretation: b.interpretation,
+        valuset: b.valueset,
+      }));
 
     const qr: QualifiedRange = {
       ranges: rangeBands,
-      _interpretation_type: InterpretationType.ranges,
+      _interpretation_type: isCoded
+        ? InterpretationType.valuesets
+        : InterpretationType.ranges,
+      ...codedValuesets,
+      ...(valuesetInterpretations.length > 0
+        ? {
+            // local type says `valueset`; the backend spec field is `valuset`
+            valueset_interpretation:
+              valuesetInterpretations as unknown as CustomValueSet[],
+          }
+        : {}),
+      ...(hasDefault
+        ? {
+            default_interpretation: buildInterpretation({
+              display: defaultDisplay ?? "",
+              highlight: defaultHighlight,
+            }),
+          }
+        : {}),
       ...(conditions.length > 0 ? { conditions } : {}),
     };
     qualifiedRanges.push(qr);
@@ -229,14 +391,14 @@ export function buildQualifiedRangesFromGroups(
 
 // ─── Components CSV Parser ─────────────────────────────────────────
 
-export const parseComponentCsv = (
+const parseComponentCsv = (
   csvText: string,
 ): {
   componentMap: Map<string, ObservationDefinitionComponentCreateSpec[]>;
-  errors: { csvRow: number; message: string }[];
+  errors: RowError[];
 } => {
   const { headers, rows } = parseCsvText(csvText);
-  const errors: { csvRow: number; message: string }[] = [];
+  const errors: RowError[] = [];
 
   if (headers.length === 0) {
     return {
@@ -287,24 +449,27 @@ export const parseComponentCsv = (
     const codeSystem = get("code_system") || "http://loinc.org";
     const codeValue = get("code_value");
     const codeDisplay = get("code_display");
-    const permittedDataType = get("permitted_data_type");
+    const rawDataType = get("permitted_data_type");
+    // Case-insensitive, so "Quantity" maps to "quantity".
+    const permittedDataType =
+      QUESTION_TYPES.find(
+        (t) => t.toLowerCase() === rawDataType.toLowerCase(),
+      ) ?? rawDataType;
     const unitSystem = get("unit_system") || "http://unitsofmeasure.org";
     const unitCode = get("unit_code");
     const unitDisplay = get("unit_display");
-    const ageMin = get("age_min");
-    const ageMax = get("age_max");
-    const ageOp = get("age_op");
-    const gender = get("gender");
-    const rangeDisplay = get("range_display");
-    const rangeMin = get("range_min");
-    const rangeMax = get("range_max");
+    const rangeFields = readRangeFields(get);
 
     if (!slug) {
       errors.push({ csvRow, message: "Missing observation_slug" });
       return;
     }
     if (!codeValue || !codeDisplay) {
-      errors.push({ csvRow, message: "Missing code_value or code_display" });
+      errors.push({
+        csvRow,
+        slug,
+        message: "Missing code_value or code_display",
+      });
       return;
     }
     if (
@@ -313,6 +478,7 @@ export const parseComponentCsv = (
     ) {
       errors.push({
         csvRow,
+        slug,
         message: `Invalid permitted_data_type "${permittedDataType}"`,
       });
       return;
@@ -320,22 +486,15 @@ export const parseComponentCsv = (
     if ((unitCode || unitDisplay) && !(unitCode && unitDisplay)) {
       errors.push({
         csvRow,
+        slug,
         message: "Permitted unit requires both unit_code and unit_display",
       });
       return;
     }
 
-    const rangeError = validateRangeFields({
-      ageMin,
-      ageMax,
-      ageOp,
-      gender,
-      rangeDisplay,
-      rangeMin,
-      rangeMax,
-    });
+    const rangeError = validateRangeFields(rangeFields);
     if (rangeError) {
-      errors.push({ csvRow, message: rangeError });
+      errors.push({ csvRow, slug, message: rangeError });
       return;
     }
 
@@ -357,16 +516,10 @@ export const parseComponentCsv = (
     }
     const comp = componentMap.get(codeValue)!;
 
-    addRangeBandToGroup(comp.interpretations, {
-      ageMin,
-      ageMax,
-      ageOp,
-      gender,
-      rangeDisplay,
-      rangeMin,
-      rangeMax,
-      csvRow,
-    });
+    const groupError = addRangeBandToGroup(comp.interpretations, rangeFields);
+    if (groupError) {
+      errors.push({ csvRow, slug, message: groupError });
+    }
   });
 
   const resultMap = new Map<
@@ -394,30 +547,22 @@ export const parseComponentCsv = (
 
 // ─── Observation-Level Qualified Ranges ────────────────────────────
 
-const RANGE_HEADERS = [
-  "age_min",
-  "age_max",
-  "age_op",
-  "gender",
-  "range_display",
-  "range_min",
-  "range_max",
-] as const;
-
-export function hasRangeHeaders(headers: string[]): boolean {
+function hasRangeHeaders(headers: string[]): boolean {
   const normalizedHeaders = new Set(headers.map(normalizeHeader));
-  return RANGE_HEADERS.some((h) => normalizedHeaders.has(normalizeHeader(h)));
+  return Object.values(RANGE_COLUMNS).some((h) =>
+    normalizedHeaders.has(normalizeHeader(h)),
+  );
 }
 
-export function parseObservationQualifiedRanges(
+function parseObservationQualifiedRanges(
   rows: string[][],
   headerMap: Record<string, number>,
   slugIndex: number,
 ): {
   qualifiedRangeMap: Map<string, QualifiedRange[]>;
-  errors: { csvRow: number; message: string }[];
+  errors: RowError[];
 } {
-  const errors: { csvRow: number; message: string }[] = [];
+  const errors: RowError[] = [];
   const slugInterpMap = new Map<string, Map<string, InterpGroup>>();
 
   rows.forEach((row, idx) => {
@@ -425,29 +570,14 @@ export function parseObservationQualifiedRanges(
     const slug = row[slugIndex]?.trim() ?? "";
     if (!slug) return;
 
-    const get = (key: string) => getCellValue(row, headerMap, key).trim();
+    const rangeFields = readRangeFields((key) =>
+      getCellValue(row, headerMap, key).trim(),
+    );
+    if (Object.values(rangeFields).every((value) => !value)) return;
 
-    const ageMin = get("age_min");
-    const ageMax = get("age_max");
-    const ageOp = get("age_op");
-    const gender = get("gender");
-    const rangeDisplay = get("range_display");
-    const rangeMin = get("range_min");
-    const rangeMax = get("range_max");
-
-    if (!rangeDisplay && !ageMin && !ageMax && !ageOp && !gender) return;
-
-    const rangeError = validateRangeFields({
-      ageMin,
-      ageMax,
-      ageOp,
-      gender,
-      rangeDisplay,
-      rangeMin,
-      rangeMax,
-    });
+    const rangeError = validateRangeFields(rangeFields);
     if (rangeError) {
-      errors.push({ csvRow, message: rangeError });
+      errors.push({ csvRow, slug, message: rangeError });
       return;
     }
 
@@ -455,16 +585,13 @@ export function parseObservationQualifiedRanges(
       slugInterpMap.set(slug, new Map());
     }
 
-    addRangeBandToGroup(slugInterpMap.get(slug)!, {
-      ageMin,
-      ageMax,
-      ageOp,
-      gender,
-      rangeDisplay,
-      rangeMin,
-      rangeMax,
-      csvRow,
-    });
+    const groupError = addRangeBandToGroup(
+      slugInterpMap.get(slug)!,
+      rangeFields,
+    );
+    if (groupError) {
+      errors.push({ csvRow, slug, message: groupError });
+    }
   });
 
   const qualifiedRangeMap = new Map<string, QualifiedRange[]>();
@@ -476,6 +603,26 @@ export function parseObservationQualifiedRanges(
   }
 
   return { qualifiedRangeMap, errors };
+}
+
+/** Valueset slugs referenced by a row's qualified ranges (root + components). */
+export function getReferencedValuesets(
+  row: ObservationDefinitionRow,
+): string[] {
+  const qualifiedRanges = [
+    ...(row.qualified_ranges ?? []),
+    ...(row.component ?? []).flatMap((c) => c.qualified_ranges ?? []),
+  ];
+  const slugs = qualifiedRanges.flatMap((qr) => [
+    qr.normal_coded_value_set,
+    qr.critical_coded_value_set,
+    qr.abnormal_coded_value_set,
+    ...(
+      (qr.valueset_interpretation ??
+        []) as unknown as ValuesetInterpretationPayload[]
+    ).map((v) => v.valuset),
+  ]);
+  return [...new Set(slugs.filter((s): s is string => !!s))];
 }
 
 // ─── Zod Schema ────────────────────────────────────────────────────
@@ -650,17 +797,40 @@ export function parseMasterCsvToRows(
   }
 
   // Parse components CSV if provided
-  const componentMap = compCsvText
-    ? parseComponentCsv(compCsvText).componentMap
-    : new Map<string, ObservationDefinitionComponentCreateSpec[]>();
+  const { componentMap, errors: componentErrors } = compCsvText
+    ? parseComponentCsv(compCsvText)
+    : {
+        componentMap: new Map<
+          string,
+          ObservationDefinitionComponentCreateSpec[]
+        >(),
+        errors: [],
+      };
 
   // Parse observation-level qualified ranges if range columns are present
   const rangeColumnsPresent = hasRangeHeaders(headers);
   const slugIndex = headerIndices["slug_value"];
-  const qualifiedRangeMap = rangeColumnsPresent
-    ? parseObservationQualifiedRanges(rows, normalizedHeaderMap, slugIndex)
-        .qualifiedRangeMap
-    : new Map<string, QualifiedRange[]>();
+  const { qualifiedRangeMap, errors: qualifiedRangeErrors } =
+    rangeColumnsPresent
+      ? parseObservationQualifiedRanges(rows, normalizedHeaderMap, slugIndex)
+      : { qualifiedRangeMap: new Map<string, QualifiedRange[]>(), errors: [] };
+
+  // Range/component errors are reported on the definition they belong to;
+  // errors without a slug (file-level, orphan rows) block every definition.
+  const rangeErrors: RowError[] = [
+    ...qualifiedRangeErrors.map((e) => ({
+      ...e,
+      message: `Row ${e.csvRow}: ${e.message}`,
+    })),
+    ...componentErrors.map((e) => ({
+      ...e,
+      message: e.csvRow
+        ? `Components CSV row ${e.csvRow}: ${e.message}`
+        : e.message,
+    })),
+  ];
+  const rangeErrorsFor = (slug: string) =>
+    rangeErrors.filter((e) => !e.slug || e.slug === slug).map((e) => e.message);
 
   // Extract raw definition fields per row and deduplicate by slug+title
   // when range columns are present (multiple rows per slug for range bands)
@@ -710,7 +880,10 @@ export function parseMasterCsvToRows(
       const result = ObservationDefinitionRowSchema.safeParse(rawObj);
 
       if (!result.success) {
-        const errors = result.error.issues.map((i) => i.message);
+        const errors = [
+          ...result.error.issues.map((i) => i.message),
+          ...rangeErrorsFor(slug),
+        ];
         return {
           rowIndex,
           raw,
@@ -726,7 +899,7 @@ export function parseMasterCsvToRows(
         rowIndex,
         raw,
         data: validatedRow,
-        errors: additionalErrors,
+        errors: [...additionalErrors, ...rangeErrorsFor(slug)],
       };
     },
   );
@@ -828,4 +1001,23 @@ export const OBS_DEF_REVIEW_COLUMNS: ReviewColumn<ObservationDefinitionRow>[] =
       accessor: (row) => row.component?.length ?? 0,
       width: "w-24",
     },
+    {
+      header: "Valuesets",
+      accessor: (row) => getReferencedValuesets(row).join(", "),
+      width: "w-40",
+    },
   ];
+
+// ─── Sample CSVs ───────────────────────────────────────────────────
+/** Appends the interpretation columns (and optional example rows keyed by header) to a sample CSV. */
+export function withInterpretationColumns(
+  csvText: string,
+  extraRows: Record<string, string>[] = [],
+): string {
+  const { headers, rows } = parseCsvText(csvText);
+  const allHeaders = [...headers, ...INTERPRETATION_CSV_HEADERS];
+  return toCsvString(allHeaders, [
+    ...rows.map((row) => allHeaders.map((_, i) => row[i] ?? "")),
+    ...extraRows.map((row) => allHeaders.map((h) => row[h] ?? "")),
+  ]);
+}

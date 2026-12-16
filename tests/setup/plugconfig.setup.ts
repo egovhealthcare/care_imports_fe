@@ -4,6 +4,16 @@ test.use({ storageState: "tests/.auth/user.json" });
 
 test("add plugin configuration", async ({ page }) => {
   await page.goto("/admin/apps/");
+  // Plug already loaded (configured in the backend or via env): nothing to set.
+  const navLink = page.getByRole("link", { name: "Import / Export" });
+  if (
+    await navLink
+      .waitFor({ timeout: 15_000 })
+      .then(() => true)
+      .catch(() => false)
+  ) {
+    return;
+  }
   // care_fe 3.1 app store: installed apps render as cards, not table rows.
   await page
     .getByText(/^(view|edit) config$/i)
@@ -38,7 +48,7 @@ test("add plugin configuration", async ({ page }) => {
   while (retryCount > 0) {
     const importBtn = await page
       .getByRole("link")
-      .filter({ hasText: "Imports" })
+      .filter({ hasText: "Import / Export" })
       .isVisible();
     if (importBtn) {
       break;

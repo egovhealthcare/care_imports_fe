@@ -427,6 +427,203 @@ test.describe("Observation Definition Import", () => {
     }
   });
 
+  test("should import root-level ranges with interpretation codes and a default interpretation", async ({
+    page,
+    request,
+  }) => {
+    const suffix = Date.now();
+    const slug = `interp-od-${suffix}`;
+    const headers = [
+      ...DEF_HEADERS,
+      ...RANGE_COLUMNS,
+      "range_code",
+      "range_highlight",
+      "default_interpretation_display",
+      "default_interpretation_highlight",
+    ];
+    const defRow = (
+      display: string,
+      min: string,
+      max: string,
+      code: string,
+      highlight: string,
+    ) => [
+      `Interp OD ${suffix}`,
+      slug,
+      "Interpretation OD",
+      "laboratory",
+      "quantity",
+      "http://loinc.org",
+      "1558-6",
+      "Fasting glucose",
+      "active",
+      "", // age_min
+      "", // age_max
+      "", // age_op
+      "", // gender
+      display,
+      min,
+      max,
+      code,
+      highlight,
+      "Out of range", // default_interpretation_display
+      "true", // default_interpretation_highlight
+    ];
+    const defPath = createTempCsv(
+      headers,
+      [
+        defRow("Normal", "70", "100", "N", "false"),
+        defRow("High", "100", "", "H", "true"),
+      ],
+      "definitions.csv",
+    );
+    const compPath = makeEmptyComponentsCsv();
+
+    try {
+      await uploadObsDefCsvs(page, defPath, compPath);
+      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const facility = getFacility();
+      const created = await fetchApiResults<{
+        qualified_ranges?: Array<{
+          ranges?: Array<{
+            interpretation?: {
+              display?: string;
+              highlight?: boolean;
+              code?: { code?: string };
+            };
+          }>;
+          default_interpretation?: { display?: string; highlight?: boolean };
+        }>;
+      }>(request, `/api/v1/observation_definition/f-${facility.id}-${slug}/`, {
+        paginated: false,
+        params: { facility: facility.id },
+      });
+
+      const qr = created.qualified_ranges?.[0];
+      expect(qr?.default_interpretation).toMatchObject({
+        display: "Out of range",
+        highlight: true,
+      });
+      const high = qr?.ranges?.find(
+        (r) => r.interpretation?.display === "High",
+      );
+      expect(high?.interpretation?.highlight).toBe(true);
+      expect(high?.interpretation?.code?.code).toBe("H");
+    } finally {
+      cleanupTempFile(defPath);
+      cleanupTempFile(compPath);
+    }
+  });
+
+  test("should import a component-level valueset interpretation", async ({
+    page,
+    request,
+  }) => {
+    const [valueset] = await fetchApiResults<{ slug: string }>(
+      request,
+      "/api/v1/valueset/",
+      { params: { limit: "1" } },
+    );
+    test.skip(!valueset, "No valueset available on the server");
+
+    const suffix = Date.now();
+    const slug = `bp-${suffix}`;
+    const defPath = createTempCsv(
+      DEF_HEADERS,
+      [makeValidDefRow(suffix)],
+      "definitions.csv",
+    );
+    const compPath = createTempCsv(
+      [...COMP_HEADERS, "range_display", "range_valueset", "range_highlight"],
+      [
+        [
+          slug,
+          "http://loinc.org",
+          "8480-6",
+          "Systolic blood pressure",
+          "quantity",
+          "",
+          "",
+          "",
+          "Positive",
+          valueset.slug,
+          "true",
+        ],
+      ],
+      "components.csv",
+    );
+
+    try {
+      await uploadObsDefCsvs(page, defPath, compPath);
+      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const facility = getFacility();
+      const created = await fetchApiResults<{
+        component?: Array<{
+          qualified_ranges?: Array<{
+            valueset_interpretation?: Array<{
+              valuset?: string;
+              interpretation?: { display?: string; highlight?: boolean };
+            }>;
+          }>;
+        }>;
+      }>(request, `/api/v1/observation_definition/f-${facility.id}-${slug}/`, {
+        paginated: false,
+        params: { facility: facility.id },
+      });
+
+      const interpretation =
+        created.component?.[0]?.qualified_ranges?.[0]
+          ?.valueset_interpretation?.[0];
+      expect(interpretation?.valuset).toBe(valueset.slug);
+      expect(interpretation?.interpretation).toMatchObject({
+        display: "Positive",
+        highlight: true,
+      });
+    } finally {
+      cleanupTempFile(defPath);
+      cleanupTempFile(compPath);
+    }
+  });
+
+  test("should show error for an invalid range_highlight value", async ({
+    page,
+  }) => {
+    const suffix = Date.now();
+    const defPath = createTempCsv(
+      [...DEF_HEADERS, ...RANGE_COLUMNS, "range_highlight"],
+      [
+        [
+          ...makeValidDefRow(suffix),
+          "", // age_min
+          "", // age_max
+          "", // age_op
+          "", // gender
+          "High", // range_display
+          "140", // range_min
+          "", // range_max
+          "maybe", // range_highlight
+        ],
+      ],
+      "definitions.csv",
+    );
+    const compPath = makeEmptyComponentsCsv();
+
+    try {
+      await uploadObsDefCsvs(page, defPath, compPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /invalid range_highlight "maybe"/i);
+    } finally {
+      cleanupTempFile(defPath);
+      cleanupTempFile(compPath);
+    }
+  });
+
   test("should detect duplicate slugs", async ({ page }) => {
     const defPath = createTempCsv(
       DEF_HEADERS,

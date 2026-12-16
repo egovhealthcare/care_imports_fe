@@ -66,14 +66,17 @@ function createDepartmentImportConfig(
     description:
       "Upload a CSV to import departments with parent-child relationships preserved.",
     uploadHints: [
-      "Expected columns: name, parent",
+      "Expected columns: name, parent, description, orgType",
       "Leave parent empty for top-level departments",
+      'orgType is "dept" or "team" (defaults to dept)',
     ],
     sampleCsv: DEPARTMENT_SAMPLE_CSV,
 
     reviewColumns: [
       { header: "Name", accessor: "name" },
       { header: "Parent", accessor: (row) => row.parent || "(root)" },
+      { header: "Type", accessor: "orgType" },
+      { header: "Description", accessor: "description" },
     ],
   };
 }

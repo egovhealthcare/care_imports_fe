@@ -27,6 +27,7 @@ export const PRODUCT_OPTIONAL_HEADERS = [
   "basePrice",
   "inventoryQuantity",
   "dosageForm",
+  "dosageFormCode",
   "lot_number",
   "expiration_date",
   "standard_pack_size",
@@ -35,6 +36,9 @@ export const PRODUCT_OPTIONAL_HEADERS = [
   "charge_item_definition_name",
   "product_knowledge_slug",
   "charge_item_definition_slug",
+  "total_purchase_price",
+  "supplied_item_pack_quantity",
+  "supplied_item_pack_size",
 ] as const;
 
 // ─── Header Mapping ────────────────────────────────────────────────
@@ -55,6 +59,13 @@ export const ProductRowSchema = z
     basePrice: z.string().optional(),
     inventoryQuantity: z.number().nonnegative(),
     dosageForm: z.string().optional(),
+    dosageFormCode: z
+      .string()
+      .regex(
+        /^\d+$/,
+        "dosageFormCode must be a numeric SNOMED CT code (e.g. 385055001 for Tablet)",
+      )
+      .optional(),
     lot_number: z.string().optional(),
     expiration_date: z
       .string()
@@ -66,7 +77,42 @@ export const ProductRowSchema = z
     charge_item_definition_name: z.string().optional(),
     product_knowledge_slug: z.string().optional(),
     charge_item_definition_slug: z.string().optional(),
+    total_purchase_price: z
+      .number({ invalid_type_error: "total_purchase_price must be a number" })
+      .nonnegative("total_purchase_price cannot be negative")
+      .optional(),
+    supplied_item_pack_quantity: z
+      .number({
+        invalid_type_error: "supplied_item_pack_quantity must be a number",
+      })
+      .int("supplied_item_pack_quantity must be a whole number")
+      .min(1, "supplied_item_pack_quantity must be at least 1")
+      .optional(),
+    supplied_item_pack_size: z
+      .number({
+        invalid_type_error: "supplied_item_pack_size must be a number",
+      })
+      .int("supplied_item_pack_size must be a whole number")
+      .min(1, "supplied_item_pack_size must be at least 1")
+      .optional(),
   })
+  .refine((data) => !data.dosageForm || data.dosageFormCode, {
+    message:
+      "dosageForm needs a dosageFormCode: a SNOMED CT code from the Medication Form Codes valueset (e.g. 385055001 for Tablet)",
+    path: ["dosageFormCode"],
+  })
+  .refine(
+    (data) =>
+      !data.supplied_item_pack_quantity ||
+      !data.supplied_item_pack_size ||
+      data.inventoryQuantity ===
+        data.supplied_item_pack_quantity * data.supplied_item_pack_size,
+    {
+      message:
+        "inventoryQuantity must equal supplied_item_pack_quantity × supplied_item_pack_size (leave inventoryQuantity empty to derive it)",
+      path: ["inventoryQuantity"],
+    },
+  )
   .refine(
     (data) =>
       Boolean(data.product_knowledge_name?.trim()) ||
@@ -131,13 +177,12 @@ export function toProductKnowledgePayload(
       display: "count",
     },
     category: categorySlug,
-    is_instance_level: false,
-    definitional: row.dosageForm?.trim()
+    definitional: row.dosageFormCode
       ? {
           dosage_form: {
-            system: "system-medication",
-            code: row.dosageForm.trim(),
-            display: row.dosageForm.trim(),
+            system: "http://snomed.info/sct",
+            code: row.dosageFormCode,
+            display: row.dosageForm || row.dosageFormCode,
           },
           intended_routes: [],
           ingredients: [],
@@ -213,6 +258,7 @@ export const PRODUCT_SAMPLE_CSV = {
     "basePrice",
     "inventoryQuantity",
     "dosageForm",
+    "dosageFormCode",
     "lot_number",
     "expiration_date",
     "standard_pack_size",
@@ -221,6 +267,9 @@ export const PRODUCT_SAMPLE_CSV = {
     "charge_item_definition_name",
     "product_knowledge_slug",
     "charge_item_definition_slug",
+    "total_purchase_price",
+    "supplied_item_pack_quantity",
+    "supplied_item_pack_size",
   ],
   rows: [
     // Example 1: Using names — PK and CID will be created with auto-generated slugs
@@ -229,7 +278,8 @@ export const PRODUCT_SAMPLE_CSV = {
       "medication",
       "12.5",
       "100",
-      "tablet",
+      "Tablet",
+      "385055001",
       "LOT-0001",
       "31/12/2027",
       "10",
@@ -238,6 +288,9 @@ export const PRODUCT_SAMPLE_CSV = {
       "Paracetamol Charge",
       "",
       "",
+      "85",
+      "10",
+      "10",
     ],
     // Example 2: Using existing slugs — PK and CID must already exist
     [
@@ -252,8 +305,12 @@ export const PRODUCT_SAMPLE_CSV = {
       "",
       "",
       "",
+      "",
       "surgical-gloves-pk",
       "surgical-gloves-cid",
+      "",
+      "",
+      "",
     ],
   ],
 };
@@ -265,10 +322,17 @@ export function parseProductRow(
 ): Record<string, unknown> {
   const get = (key: string) => row[headerIndices[key]]?.trim() ?? "";
 
+  // Empty → undefined; anything else goes to zod as a number (NaN is rejected there)
+  const num = (key: string) => (get(key) ? Number(get(key)) : undefined);
+  const packQuantity = num("supplied_item_pack_quantity");
+  const packSize = num("supplied_item_pack_size");
+
   const inventoryQtyStr = get("inventoryQuantity");
   const inventoryQuantity = inventoryQtyStr
     ? Number.parseInt(inventoryQtyStr, 10)
-    : 0;
+    : packQuantity && packSize
+      ? packQuantity * packSize // backend derives quantity from the packs
+      : 0;
 
   const standardPackSizeStr = get("standard_pack_size");
   const standardPackSize = standardPackSizeStr
@@ -300,6 +364,7 @@ export function parseProductRow(
     basePrice: get("basePrice") || undefined,
     inventoryQuantity: Number.isNaN(inventoryQuantity) ? 0 : inventoryQuantity,
     dosageForm: get("dosageForm") || undefined,
+    dosageFormCode: get("dosageFormCode") || undefined,
     lot_number: get("lot_number") || undefined,
     expiration_date: expirationDate,
     standard_pack_size:
@@ -314,5 +379,8 @@ export function parseProductRow(
     product_knowledge_slug: get("product_knowledge_slug") || undefined,
     charge_item_definition_slug:
       get("charge_item_definition_slug") || undefined,
+    total_purchase_price: num("total_purchase_price"),
+    supplied_item_pack_quantity: packQuantity,
+    supplied_item_pack_size: packSize,
   };
 }

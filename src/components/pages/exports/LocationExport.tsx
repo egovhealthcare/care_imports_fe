@@ -43,8 +43,11 @@ const FORM_LABEL_MAP: Record<string, string> = {
 /**
  * Given the flat list of locations (with parent IDs),
  * produce a hierarchical CSV where each row represents
- * a leaf-to-root path as: location, type, description (repeated per level).
+ * a leaf-to-root path as: location, type, description, inventory_usage
+ * (repeated per level).
  */
+const COLUMNS_PER_LEVEL = 4;
+
 function buildHierarchicalCsvRows(locations: LocationRead[]): string[][] {
   const byId = new Map<string, LocationRead>();
   const childrenMap = new Map<string, LocationRead[]>();
@@ -74,13 +77,18 @@ function buildHierarchicalCsvRows(locations: LocationRead[]): string[][] {
 
   const walkPath = (loc: LocationRead, pathSoFar: string[]) => {
     const label = FORM_LABEL_MAP[loc.form] ?? loc.form;
-    const segment = [loc.name, label, loc.description ?? ""];
+    const segment = [
+      loc.name,
+      label,
+      loc.description ?? "",
+      loc.inventory_usage ?? "none",
+    ];
     const currentPath = [...pathSoFar, ...segment];
 
     const children = childrenMap.get(loc.id) ?? [];
     if (children.length === 0) {
       // Leaf node — emit a row
-      const depth = currentPath.length / 3;
+      const depth = currentPath.length / COLUMNS_PER_LEVEL;
       if (depth > maxDepth) maxDepth = depth;
       rows.push(currentPath);
     } else {
@@ -95,7 +103,7 @@ function buildHierarchicalCsvRows(locations: LocationRead[]): string[][] {
   }
 
   // Pad all rows to the same number of columns
-  const totalCols = maxDepth * 3;
+  const totalCols = maxDepth * COLUMNS_PER_LEVEL;
   for (const row of rows) {
     while (row.length < totalCols) {
       row.push("");
@@ -109,7 +117,12 @@ function buildHeaders(maxDepth: number): string[] {
   const headers: string[] = [];
   for (let i = 0; i < maxDepth; i++) {
     const level = i + 1;
-    headers.push(`location_${level}`, `type_${level}`, `description_${level}`);
+    headers.push(
+      `location_${level}`,
+      `type_${level}`,
+      `description_${level}`,
+      `inventory_usage_${level}`,
+    );
   }
   return headers;
 }

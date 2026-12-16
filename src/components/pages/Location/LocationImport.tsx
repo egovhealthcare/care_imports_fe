@@ -37,6 +37,10 @@ function createLocationImportConfig(
       { header: "Name", accessor: "name" },
       { header: "Type", accessor: "type" },
       {
+        header: "Inventory usage",
+        accessor: (row) => row.inventory_usage || "none",
+      },
+      {
         header: "Departments",
         accessor: (row) => row.departments?.join(", ") || "-",
       },
@@ -96,9 +100,10 @@ function createLocationImportConfig(
     description:
       "Upload a CSV to import locations with parent-child relationships preserved.",
     uploadHints: [
-      "Expected columns: location, type, description (repeated for each hierarchy level)",
+      "Expected columns: location, type, description, optional inventory_usage (repeated for each hierarchy level)",
       "Optionally add a 'department' column at the end",
       "Location types: building, wing, level, ward, room, bed, etc.",
+      "Inventory usage: none, store, supplier, consumption, adjustment (blank is none)",
     ],
     sampleCsv: LOCATION_SAMPLE_CSV,
   };

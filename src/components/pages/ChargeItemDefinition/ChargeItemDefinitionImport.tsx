@@ -8,9 +8,11 @@ import {
   CHARGE_ITEM_SAMPLE_CSV,
   ChargeItemRow,
   ChargeItemRowSchema,
+  getFacilityMonetaryOptions,
   parseChargeItemRow,
   toChargeItemCreatePayload,
   validateChargeItemRows,
+  validateMonetaryCodes,
 } from "@/components/pages/ChargeItemDefinition/utils";
 import { ResourceCategoryPicker } from "@/components/shared/ResourceCategoryPicker";
 import { Button } from "@/components/ui/button";
@@ -29,6 +31,7 @@ import {
 } from "@/types/base/resourceCategory/resourceCategory";
 import resourceCategoryApi from "@/types/base/resourceCategory/resourceCategoryApi";
 import chargeItemDefinitionApi from "@/types/billing/chargeItemDefinition/chargeItemDefinitionApi";
+import facilityApi from "@/types/facility/facilityApi";
 import { downloadCsv } from "@/Utils/csv";
 import { batchFetchAll } from "@/Utils/importHelpers";
 import { mutate } from "@/Utils/request/mutate";
@@ -48,6 +51,17 @@ function createChargeItemImportConfig(
 ): ImportConfig<ChargeItemRow, { slug: string }, Set<string>> {
   // Cache of existing slugs, populated by beforeImport
   let existingSlugsCache: Set<string> | null = null;
+  // Facility tax/discount/informational codes, fetched once per config
+  let monetaryOptions: ReturnType<typeof fetchMonetaryOptions> | null = null;
+  const fetchMonetaryOptions = () =>
+    request(facilityApi.get, { pathParams: { facilityId } }).then(
+      getFacilityMonetaryOptions,
+    );
+  const getMonetaryOptions = () =>
+    (monetaryOptions ??= fetchMonetaryOptions().catch((error) => {
+      monetaryOptions = null; // allow a retry after a failed fetch
+      throw error;
+    }));
 
   return {
     resourceName: "Charge Item Definition",
@@ -78,7 +92,11 @@ function createChargeItemImportConfig(
     },
 
     createResource: async (row) => {
-      const payload = toChargeItemCreatePayload(row, categorySlug);
+      const payload = toChargeItemCreatePayload(
+        row,
+        categorySlug,
+        await getMonetaryOptions(),
+      );
       const created = await mutate(
         chargeItemDefinitionApi.createChargeItemDefinition,
         {
@@ -92,14 +110,23 @@ function createChargeItemImportConfig(
     },
 
     updateResource: async (slug, row) => {
-      const payload = toChargeItemCreatePayload(row, categorySlug);
+      const payload = toChargeItemCreatePayload(
+        row,
+        categorySlug,
+        await getMonetaryOptions(),
+      );
       await mutate(chargeItemDefinitionApi.updateChargeItemDefinition, {
         pathParams: { facilityId, slug },
       })(payload);
     },
 
     // Cross-row validation
-    validateRows: validateChargeItemRows,
+    validateRows: async (rows) => [
+      ...validateChargeItemRows(rows),
+      ...(rows.some((r) => r.tax_codes?.length || r.discount_codes?.length)
+        ? validateMonetaryCodes(rows, await getMonetaryOptions())
+        : []),
+    ],
     getRowIdentifier: (row) => row.slug_value.trim().toLowerCase(),
 
     // Execution
@@ -109,7 +136,10 @@ function createChargeItemImportConfig(
     // UI
     description: "Upload a CSV to import charge item definitions.",
     uploadHints: [
-      "Expected columns: title, slug_value, description, purpose, price",
+      "Required columns: title, slug_value, price",
+      "Optional: description, purpose, status, derived_from_uri, can_edit_charge_item, mrp, purchase_price, tax_codes, discount_codes",
+      "mrp and purchase_price are informational amounts (not charged)",
+      "tax_codes / discount_codes: ;-separated codes configured on this facility as code@rate, e.g. cgst@9;sgst@9 (rate = % or fixed amount; bare code if unique)",
       "Existing items with same slug will be updated",
     ],
     sampleCsv: CHARGE_ITEM_SAMPLE_CSV,
@@ -118,6 +148,25 @@ function createChargeItemImportConfig(
       { header: "Title", accessor: "title" },
       { header: "Slug", accessor: "slug_value" },
       { header: "Price", accessor: "price" },
+      { header: "MRP", accessor: (row) => row.mrp || "-" },
+      {
+        header: "Purchase Price",
+        accessor: (row) => row.purchase_price || "-",
+      },
+      {
+        header: "Taxes",
+        accessor: (row) =>
+          (Array.isArray(row.tax_codes)
+            ? row.tax_codes.join("; ")
+            : row.tax_codes) || "-",
+      },
+      {
+        header: "Discounts",
+        accessor: (row) =>
+          (Array.isArray(row.discount_codes)
+            ? row.discount_codes.join("; ")
+            : row.discount_codes) || "-",
+      },
       { header: "Description", accessor: (row) => row.description || "-" },
     ],
   };

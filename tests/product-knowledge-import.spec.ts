@@ -36,6 +36,8 @@ const PK_OPTIONAL_HEADERS = [
   "alternateIdentifier",
   "alternateNameType",
   "alternateNameValue",
+  "status",
+  "storageGuidelines",
 ] as const;
 
 const ALL_HEADERS = [...PK_REQUIRED_HEADERS, ...PK_OPTIONAL_HEADERS];
@@ -63,6 +65,8 @@ function makeValidPkRow(
     alternateIdentifier: "",
     alternateNameType: "",
     alternateNameValue: "",
+    status: "",
+    storageGuidelines: "",
   };
   const merged = Object.assign({}, defaults, overrides);
   return ALL_HEADERS.map((h) => merged[h as PkHeader]);
@@ -145,7 +149,8 @@ test.describe("Product Knowledge Import", () => {
     ).toBeVisible();
     await expect(
       page.getByText(/import product knowledge from dataset/i),
-    ).toBeVisible();
+      // Listed from GitHub, which can be slow.
+    ).toBeVisible({ timeout: 15_000 });
   });
 
   test("should download sample CSV from upload screen", async ({ page }) => {
@@ -397,6 +402,150 @@ test.describe("Product Knowledge Import", () => {
     }
   });
 
+  // ─── Status, Alternate Names, Storage Guidelines ────────────────
+
+  test("should import status, multiple alternate names and storage guidelines", async ({
+    page,
+    request,
+  }) => {
+    const suffix = Date.now();
+    const uniqueSlug = `test-pk-extra-${suffix}`;
+    const csvPath = createTempCsv(
+      [...ALL_HEADERS],
+      [
+        makeValidPkRow(suffix, {
+          slug: uniqueSlug,
+          status: "draft",
+          alternateNameType: "trade_name;alias",
+          alternateNameValue: "Brand X;Generic X",
+          storageGuidelines:
+            "Store below 25C|24 months; Use within 30 days of opening|30 d",
+        }),
+      ],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const result = await fetchApiResults<{
+        status: string;
+        names: { name_type: string; name: string }[];
+        storage_guidelines: {
+          note: string;
+          stability_duration: { value: number; unit: { code: string } };
+        }[];
+      }>(request, `/api/v1/product_knowledge/f-${facility.id}-${uniqueSlug}`, {
+        paginated: false,
+      });
+      expect(result.status).toBe("draft");
+      expect(result.names).toEqual([
+        { name_type: "trade_name", name: "Brand X" },
+        { name_type: "alias", name: "Generic X" },
+      ]);
+      expect(
+        result.storage_guidelines.map((g) => [
+          g.note,
+          g.stability_duration.value,
+          g.stability_duration.unit.code,
+        ]),
+      ).toEqual([
+        ["Store below 25C", 24, "mo"],
+        ["Use within 30 days of opening", 30, "d"],
+      ]);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should apply a single alternateNameType to every name and default status to active", async ({
+    page,
+    request,
+  }) => {
+    const suffix = Date.now();
+    const uniqueSlug = `test-pk-alias-${suffix}`;
+    const csvPath = createTempCsv(
+      [...ALL_HEADERS],
+      [
+        makeValidPkRow(suffix, {
+          slug: uniqueSlug,
+          alternateNameType: "alias",
+          alternateNameValue: "Alias One; Alias Two",
+        }),
+      ],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const result = await fetchApiResults<{
+        status: string;
+        names: { name_type: string; name: string }[];
+      }>(request, `/api/v1/product_knowledge/f-${facility.id}-${uniqueSlug}`, {
+        paginated: false,
+      });
+      expect(result.status).toBe("active");
+      expect(result.names).toEqual([
+        { name_type: "alias", name: "Alias One" },
+        { name_type: "alias", name: "Alias Two" },
+      ]);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  for (const [label, overrides, error] of [
+    ["invalid status", { status: "archived" }, /invalid status/i],
+    [
+      "invalid alternate name type",
+      { alternateNameType: "nickname", alternateNameValue: "X" },
+      /invalid alternateNameType/i,
+    ],
+    [
+      "alternate name type count mismatch",
+      {
+        alternateNameType: "alias;trade_name",
+        alternateNameValue: "A;B;C",
+      },
+      /single type or one per name/i,
+    ],
+    [
+      "alternate name without type",
+      { alternateNameValue: "Orphan" },
+      /alternateNameType is required/i,
+    ],
+    [
+      "malformed storage guideline",
+      { storageGuidelines: "Keep cool|soon" },
+      /invalid storage guideline/i,
+    ],
+    [
+      "storage guideline with unknown unit",
+      { storageGuidelines: "Keep cool|3 fortnights" },
+      /invalid storage guideline/i,
+    ],
+  ] as const) {
+    test(`should show error for ${label}`, async ({ page }) => {
+      const csvPath = createTempCsv(
+        [...ALL_HEADERS],
+        [makeValidPkRow(Date.now(), overrides)],
+      );
+
+      try {
+        await uploadCsvFile(page, csvPath);
+        await expectReviewTable(page, { invalidCount: 1 });
+        await expectValidationError(page, error);
+      } finally {
+        cleanupTempFile(csvPath);
+      }
+    });
+  }
+
   // ─── Master Data Path ───────────────────────────────────────────
 
   test("should list master data files on the upload screen", async ({
@@ -405,7 +554,10 @@ test.describe("Product Knowledge Import", () => {
     const available = await isMasterDataAvailable(page);
     if (available) {
       await expect(
-        page.locator("button").filter({ hasText: /\.csv\b/ }).first(),
+        page
+          .locator("button")
+          .filter({ hasText: /\.csv\b/ })
+          .first(),
       ).toBeVisible();
       // Manual CSV upload stays available below the dataset card
       await expect(

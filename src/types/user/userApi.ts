@@ -3,6 +3,7 @@ import {
   CurrentUserRead,
   GenerateServiceAccountTokenResponse,
   UserCreate,
+  UserQualificationDegree,
   UserRead,
   UserReadMinimal,
   UserUpdate,
@@ -37,6 +38,11 @@ export default {
     method: HttpMethod.DELETE,
     TRes: Type<Record<string, never>>(),
     TBody: Type<void>(),
+  },
+  degrees: {
+    path: "/api/v1/users/degrees/",
+    method: HttpMethod.GET,
+    TRes: Type<UserQualificationDegree[]>(),
   },
   checkUsername: {
     path: "/api/v1/users/{username}/check_availability/",
