@@ -4,10 +4,29 @@ import {
   USER_LANGUAGE_SYSTEM,
   UserCommunication,
   UserCreate,
+  UserQualificationDegree,
 } from "@/types/user/user";
+import {
+  ColumnGroup,
+  columnGroupHeaders,
+  looseKey,
+  parseYesNo,
+  readColumnGroups,
+} from "@/Utils/columnGroups";
 import { z } from "zod";
 
 // ─── Required & Optional Headers ───────────────────────────────────
+export const COMMUNICATION_FIELDS = [
+  "language",
+  "preferred",
+  "proficiency",
+] as const;
+export const QUALIFICATION_FIELDS = [
+  "degree",
+  "registration_number",
+  "issuer",
+] as const;
+
 export const USER_REQUIRED_HEADERS = [
   "prefix",
   "firstName",
@@ -22,9 +41,9 @@ export const USER_REQUIRED_HEADERS = [
 export const USER_OPTIONAL_HEADERS = [
   "geoOrganization",
   "suffix",
-  "communication",
-  "qualification",
-] as const;
+  ...columnGroupHeaders("communication", COMMUNICATION_FIELDS),
+  ...columnGroupHeaders("qualification", QUALIFICATION_FIELDS),
+];
 
 // ─── Header Mapping (normalized → canonical) ─────────────────────
 export const USER_HEADER_MAP: Record<string, string> = buildHeaderMapping([
@@ -42,90 +61,78 @@ export const GenderSchema = z.enum([
 
 export type Gender = z.infer<typeof GenderSchema>;
 
-// ─── Multi-value cells ─────────────────────────────────────────────
-// Entries are separated by ";", so values cannot contain ";" (or ":" / "|"
-// inside their own entry).
-const splitEntries = (value: string) =>
-  value
-    .split(";")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+// ─── Column groups ─────────────────────────────────────────────────
+// One value per cell (communication_1_language, qualification_2_issuer, ...)
+// so a stray separator can't shift values onto the wrong entry.
 
-/**
- * Communication cell: `code[:preferred][:LEVEL]` per language, e.g.
- * `eng:preferred:C1;hin:B2`. Code is ISO 639-3, LEVEL is a CEFR level.
- */
-const CommunicationCellSchema = z
-  .string()
-  .optional()
-  .transform((value, ctx): UserCommunication[] => {
-    const result: UserCommunication[] = [];
-    for (const entry of splitEntries(value ?? "")) {
-      const [rawCode, ...flags] = entry.split(":").map((p) => p.trim());
-      const code = rawCode.toLowerCase();
-      if (!/^[a-z]{3}$/.test(code)) {
+type GroupInput<F extends string> = ColumnGroup<F>[] | undefined;
+
+/** Communication with the language as typed; resolved to a code against the language list. */
+export interface CommunicationEntry {
+  n: number;
+  language: string;
+  preferred: boolean;
+  proficiency: UserCommunication["proficiency"];
+}
+
+/** Qualification with the degree as typed; resolved against the server's degrees. */
+export interface QualificationEntry {
+  n: number;
+  degree: string;
+  registration_number: string;
+  issuer: string;
+}
+
+const CommunicationGroupsSchema = z
+  .custom<GroupInput<(typeof COMMUNICATION_FIELDS)[number]>>()
+  .transform((groups, ctx): CommunicationEntry[] =>
+    (groups ?? []).flatMap(({ n, values }) => {
+      const issue = (message: string) =>
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Communication "${entry}": language must be a 3-letter ISO 639-3 code (e.g. eng)`,
+          message: `Communication ${n}: ${message}`,
         });
-        continue;
+      if (!values.language) issue("language is required");
+      const preferred = parseYesNo(values.preferred);
+      if (preferred === null) {
+        issue(`preferred must be yes or no, got "${values.preferred}"`);
       }
-      const item: UserCommunication = {
-        language: { code, system: USER_LANGUAGE_SYSTEM },
-        preferred: false,
-        proficiency: null,
-      };
-      for (const flag of flags) {
-        const level = flag.toUpperCase();
-        if (flag.toLowerCase() === "preferred") {
-          item.preferred = true;
-        } else if ((CEFR_LEVELS as readonly string[]).includes(level)) {
-          item.proficiency = level as UserCommunication["proficiency"];
-        } else {
+      const proficiency = values.proficiency.toUpperCase();
+      if (
+        proficiency &&
+        !(CEFR_LEVELS as readonly string[]).includes(proficiency)
+      ) {
+        issue(
+          `unknown proficiency "${values.proficiency}". Allowed: ${CEFR_LEVELS.join(", ")}`,
+        );
+      }
+      return [
+        {
+          n,
+          language: values.language,
+          preferred: preferred ?? false,
+          proficiency:
+            (proficiency as UserCommunication["proficiency"]) || null,
+        },
+      ];
+    }),
+  );
+
+const QualificationGroupsSchema = z
+  .custom<GroupInput<(typeof QUALIFICATION_FIELDS)[number]>>()
+  .transform((groups, ctx): QualificationEntry[] =>
+    (groups ?? []).map(({ n, values }) => {
+      for (const field of QUALIFICATION_FIELDS) {
+        if (!values[field]) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: `Communication "${entry}": "${flag}" must be "preferred" or a CEFR level (${CEFR_LEVELS.join(", ")})`,
+            message: `Qualification ${n}: ${field.replace("_", " ")} is required`,
           });
         }
       }
-      result.push(item);
-    }
-    return result;
-  });
-
-export interface QualificationCell {
-  registration_number: string;
-  issuer: string;
-  degree_code: string;
-}
-
-/**
- * Qualification cell: `registration_number|issuer|degree_code` per
- * qualification, e.g. `KMC-123|Kerala Medical Council|mbbs`. Degree codes are
- * checked against the server's degree list in validateRows.
- */
-const QualificationCellSchema = z
-  .string()
-  .optional()
-  .transform((value, ctx): QualificationCell[] => {
-    const result: QualificationCell[] = [];
-    for (const entry of splitEntries(value ?? "")) {
-      const parts = entry.split("|").map((p) => p.trim());
-      if (parts.length !== 3 || parts.some((p) => !p)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: `Qualification "${entry}": expected registration_number|issuer|degree`,
-        });
-        continue;
-      }
-      result.push({
-        registration_number: parts[0],
-        issuer: parts[1],
-        degree_code: parts[2].toLowerCase(),
-      });
-    }
-    return result;
-  });
+      return { n, ...values };
+    }),
+  );
 
 // ─── Zod Schema ────────────────────────────────────────────────────
 export const UserRowSchema = z.object({
@@ -139,17 +146,56 @@ export const UserRowSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters"),
   username: z.string().min(1, "Username is required"),
   geoOrganization: z.string().optional(),
-  communication: CommunicationCellSchema,
-  qualification: QualificationCellSchema,
+  communication: CommunicationGroupsSchema,
+  qualification: QualificationGroupsSchema,
   role_orgs: z.array(z.string()).optional(),
 });
 
 export type UserRow = z.infer<typeof UserRowSchema>;
 
+// ─── Lookups ───────────────────────────────────────────────────────
+export interface UserLookups {
+  /** Language name or ISO 639-3 code → code, undefined if unknown. */
+  languages: (value: string) => string | undefined;
+  /** looseKey(degree code or display) → degree. */
+  degrees: Record<string, UserQualificationDegree>;
+}
+
+/** Index degrees by code and display name, so "MBBS", "mbbs" and "B.Sc Nursing" all match. */
+export function indexDegrees(degrees: UserQualificationDegree[]) {
+  const index: Record<string, UserQualificationDegree> = {};
+  for (const degree of degrees) {
+    if (degree.display) index[looseKey(degree.display)] = degree;
+  }
+  for (const degree of degrees) index[looseKey(degree.code)] = degree;
+  return index;
+}
+
+/**
+ * Language resolver from care_fe's ISO 639-3 list ({ code: { name } }), which
+ * accepts a code or an English name in any case. Without the list, only
+ * 3-letter codes pass (the server still checks they exist).
+ */
+export function languageResolver(
+  list: Record<string, { name: string }> | undefined,
+): UserLookups["languages"] {
+  if (!list) {
+    return (value) =>
+      /^[a-z]{3}$/i.test(value.trim()) ? value.trim().toLowerCase() : undefined;
+  }
+  const byName = new Map(
+    Object.entries(list).map(([code, { name }]) => [looseKey(name), code]),
+  );
+  return (value) => {
+    const code = value.trim().toLowerCase();
+    return code in list ? code : byName.get(looseKey(value));
+  };
+}
+
 // ─── API Payload Transformer ───────────────────────────────────────
 export function toUserCreatePayload(
   row: UserRow,
-  degreeSystems: Record<string, string> = {},
+  lookups: Partial<UserLookups> = {},
 ): UserCreate {
   // Normalize phone number to include country code
   const phoneNumber = row.phoneNumber.startsWith("+")
@@ -173,12 +219,25 @@ export function toUserCreatePayload(
     password: row.password.trim(),
     phone_number: phoneNumber,
     geo_organization: row.geoOrganization?.trim() || undefined,
-    communication: row.communication,
-    qualification: row.qualification.map((q) => ({
-      registration_number: q.registration_number,
-      issuer: q.issuer,
-      degree: { code: q.degree_code, system: degreeSystems[q.degree_code] },
+    communication: row.communication.map((c) => ({
+      language: {
+        code: lookups.languages?.(c.language) ?? c.language,
+        system: USER_LANGUAGE_SYSTEM,
+      },
+      preferred: c.preferred,
+      proficiency: c.proficiency,
     })),
+    qualification: row.qualification.map((q) => {
+      const degree = lookups.degrees?.[looseKey(q.degree)];
+      return {
+        registration_number: q.registration_number,
+        issuer: q.issuer,
+        degree: {
+          code: degree?.code ?? q.degree,
+          system: degree?.system ?? "",
+        },
+      };
+    }),
     role_orgs: [],
   };
 }
@@ -196,23 +255,92 @@ export const USER_SAMPLE_CSV = {
     "Username",
     "Geo Organization",
     "Suffix",
-    "Communication",
-    "Qualification",
+    "communication_1_language",
+    "communication_1_preferred",
+    "communication_1_proficiency",
+    "communication_2_language",
+    "communication_2_preferred",
+    "communication_2_proficiency",
+    "qualification_1_degree",
+    "qualification_1_registration_number",
+    "qualification_1_issuer",
+    "qualification_2_degree",
+    "qualification_2_registration_number",
+    "qualification_2_issuer",
   ],
   rows: [
     [
       "Dr.",
-      "John",
-      "Doe",
-      "john.doe@example.com",
+      "Anita",
+      "Menon",
+      "anita.menon@example.com",
       "+919876543210",
-      "male",
+      "female",
       "SecurePass123!",
-      "johndoe",
+      "anita_menon",
+      // Geo organization is the UUID of a govt organization on your server.
       "",
       "MD",
-      "eng:preferred:C2;hin:B2",
-      "KMC-12345|Kerala Medical Council|mbbs",
+      "English",
+      "yes",
+      "C2",
+      "mal",
+      "no",
+      "C1",
+      "MBBS",
+      "KMC-12345",
+      "Kerala Medical Council",
+      "md",
+      "KMC-12345-PG",
+      "Kerala Medical Council",
+    ],
+    [
+      "Mr.",
+      "Rahul",
+      "Sharma",
+      "rahul.sharma@example.com",
+      "9876501234",
+      "male",
+      "NursePass456!",
+      "rahul_sharma",
+      "",
+      "",
+      "Hindi",
+      "yes",
+      "",
+      "",
+      "",
+      "",
+      "B.Sc Nursing",
+      "INC-98765",
+      "Indian Nursing Council",
+      "",
+      "",
+      "",
+    ],
+    [
+      "",
+      "Priya",
+      "Nair",
+      "priya.nair@example.com",
+      "+919812345678",
+      "female",
+      "FrontDesk789!",
+      "priya_nair",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
     ],
   ],
 };
@@ -222,6 +350,7 @@ export function parseUserRow(
   row: string[],
   headerIndices: Record<string, number>,
 ): Record<string, unknown> {
+  const get = (header: string) => row[headerIndices[header]];
   return {
     prefix: row[headerIndices.prefix]?.trim() ?? "",
     firstName: row[headerIndices.firstName]?.trim() ?? "",
@@ -233,7 +362,7 @@ export function parseUserRow(
     username: row[headerIndices.username]?.trim() ?? "",
     geoOrganization: row[headerIndices.geoOrganization]?.trim() || undefined,
     suffix: row[headerIndices.suffix]?.trim() || undefined,
-    communication: row[headerIndices.communication]?.trim() || undefined,
-    qualification: row[headerIndices.qualification]?.trim() || undefined,
+    communication: readColumnGroups(get, "communication", COMMUNICATION_FIELDS),
+    qualification: readColumnGroups(get, "qualification", QUALIFICATION_FIELDS),
   };
 }

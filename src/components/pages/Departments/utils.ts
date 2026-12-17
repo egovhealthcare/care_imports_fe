@@ -55,9 +55,14 @@ export function toDepartmentCreatePayload(
 export const DEPARTMENT_SAMPLE_CSV = {
   headers: ["Name", "Parent", "Description", "Org Type"],
   rows: [
+    // Names match the locations sample's department column, so importing the
+    // samples in nav order works end to end.
+    ["Administration", "", "Hospital administration and records", "dept"],
+    ["Pharmacy", "", "Inpatient and outpatient dispensing", "dept"],
+    ["Emergency Medicine", "", "24x7 casualty and triage", "dept"],
+    ["General Medicine", "", "", "dept"],
     ["Cardiology", "", "Heart care services", "dept"],
     ["Cardiac ICU", "Cardiology", "", "dept"],
-    ["Cardiac Surgery", "Cardiology", "", "dept"],
     ["Pediatrics", "", "", "dept"],
     ["Pediatric ICU Nurses", "Pediatrics", "Night shift team", "team"],
   ],

@@ -1,7 +1,8 @@
-import { monetaryComponentRef } from "@/components/pages/ChargeItemDefinition/utils";
+import { monetaryComponentRate } from "@/components/pages/ChargeItemDefinition/utils";
 import ExportCard from "@/components/shared/ExportCard";
 import type { ChargeItemDefinitionRead } from "@/types/billing/chargeItemDefinition/chargeItemDefinition";
 import chargeItemDefinitionApi from "@/types/billing/chargeItemDefinition/chargeItemDefinitionApi";
+import { columnGroupHeaders, MAX_COLUMN_GROUPS } from "@/Utils/columnGroups";
 import { stripFacilitySlugPrefix } from "@/Utils/export";
 
 interface ChargeItemDefinitionExportProps {
@@ -17,8 +18,8 @@ const CSV_HEADERS = [
   "category",
   "mrp",
   "purchase_price",
-  "tax_codes",
-  "discount_codes",
+  ...columnGroupHeaders("tax", ["code", "rate"]),
+  ...columnGroupHeaders("discount", ["code", "rate"]),
 ];
 
 export default function ChargeItemDefinitionExport({
@@ -45,11 +46,16 @@ export default function ChargeItemDefinitionExport({
               pc.monetary_component_type === "informational" &&
               pc.code?.code === code,
           )?.amount ?? "";
-        const refs = (type: string) =>
-          components
-            .filter((pc) => pc.monetary_component_type === type)
-            .map(monetaryComponentRef)
-            .join(";");
+        // code, rate pairs padded to the fixed group columns
+        const groups = (type: string) =>
+          Array.from({ length: MAX_COLUMN_GROUPS }, (_, i) => {
+            const pc = components.filter(
+              (c) => c.monetary_component_type === type,
+            )[i];
+            return pc
+              ? [pc.code?.code ?? "", monetaryComponentRate(pc)]
+              : ["", ""];
+          }).flat();
         const slugValue = stripFacilitySlugPrefix(
           item.slug_config?.slug_value ?? item.slug ?? "",
         );
@@ -62,8 +68,8 @@ export default function ChargeItemDefinitionExport({
           item.category?.title ?? "",
           String(informational("mrp")),
           String(informational("purchase_price")),
-          refs("tax"),
-          refs("discount"),
+          ...groups("tax"),
+          ...groups("discount"),
         ];
       }}
       filename={`charge_item_definitions_export_${facilityId}.csv`}

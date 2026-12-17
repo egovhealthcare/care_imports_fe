@@ -34,10 +34,17 @@ const PK_OPTIONAL_HEADERS = [
   "routeCode",
   "routeDisplay",
   "alternateIdentifier",
-  "alternateNameType",
-  "alternateNameValue",
   "status",
-  "storageGuidelines",
+  "alternate_name_1_value",
+  "alternate_name_1_type",
+  "alternate_name_2_value",
+  "alternate_name_2_type",
+  "storage_guideline_1_note",
+  "storage_guideline_1_duration",
+  "storage_guideline_1_duration_unit",
+  "storage_guideline_2_note",
+  "storage_guideline_2_duration",
+  "storage_guideline_2_duration_unit",
 ] as const;
 
 const ALL_HEADERS = [...PK_REQUIRED_HEADERS, ...PK_OPTIONAL_HEADERS];
@@ -63,10 +70,17 @@ function makeValidPkRow(
     routeCode: "",
     routeDisplay: "",
     alternateIdentifier: "",
-    alternateNameType: "",
-    alternateNameValue: "",
     status: "",
-    storageGuidelines: "",
+    alternate_name_1_value: "",
+    alternate_name_1_type: "",
+    alternate_name_2_value: "",
+    alternate_name_2_type: "",
+    storage_guideline_1_note: "",
+    storage_guideline_1_duration: "",
+    storage_guideline_1_duration_unit: "",
+    storage_guideline_2_note: "",
+    storage_guideline_2_duration: "",
+    storage_guideline_2_duration_unit: "",
   };
   const merged = Object.assign({}, defaults, overrides);
   return ALL_HEADERS.map((h) => merged[h as PkHeader]);
@@ -404,7 +418,7 @@ test.describe("Product Knowledge Import", () => {
 
   // ─── Status, Alternate Names, Storage Guidelines ────────────────
 
-  test("should import status, multiple alternate names and storage guidelines", async ({
+  test("should import status, alternate name and storage guideline groups", async ({
     page,
     request,
   }) => {
@@ -416,10 +430,17 @@ test.describe("Product Knowledge Import", () => {
         makeValidPkRow(suffix, {
           slug: uniqueSlug,
           status: "draft",
-          alternateNameType: "trade_name;alias",
-          alternateNameValue: "Brand X;Generic X",
-          storageGuidelines:
-            "Store below 25C|24 months; Use within 30 days of opening|30 d",
+          alternate_name_1_value: "Brand X",
+          alternate_name_1_type: "Trade Name",
+          alternate_name_2_value: "Generic X",
+          alternate_name_2_type: "alias",
+          storage_guideline_1_note: "Store below 25C",
+          storage_guideline_1_duration: "24",
+          storage_guideline_1_duration_unit: "Months",
+          storage_guideline_2_note: "Use within 2 weeks of opening",
+          storage_guideline_2_duration: "2",
+          // Unit synonyms are accepted case-insensitively
+          storage_guideline_2_duration_unit: "WK",
         }),
       ],
     );
@@ -453,46 +474,7 @@ test.describe("Product Knowledge Import", () => {
         ]),
       ).toEqual([
         ["Store below 25C", 24, "mo"],
-        ["Use within 30 days of opening", 30, "d"],
-      ]);
-    } finally {
-      cleanupTempFile(csvPath);
-    }
-  });
-
-  test("should apply a single alternateNameType to every name and default status to active", async ({
-    page,
-    request,
-  }) => {
-    const suffix = Date.now();
-    const uniqueSlug = `test-pk-alias-${suffix}`;
-    const csvPath = createTempCsv(
-      [...ALL_HEADERS],
-      [
-        makeValidPkRow(suffix, {
-          slug: uniqueSlug,
-          alternateNameType: "alias",
-          alternateNameValue: "Alias One; Alias Two",
-        }),
-      ],
-    );
-
-    try {
-      await uploadCsvFile(page, csvPath);
-      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
-      await clickImportButton(page);
-      await expectImportSuccess(page);
-
-      const result = await fetchApiResults<{
-        status: string;
-        names: { name_type: string; name: string }[];
-      }>(request, `/api/v1/product_knowledge/f-${facility.id}-${uniqueSlug}`, {
-        paginated: false,
-      });
-      expect(result.status).toBe("active");
-      expect(result.names).toEqual([
-        { name_type: "alias", name: "Alias One" },
-        { name_type: "alias", name: "Alias Two" },
+        ["Use within 2 weeks of opening", 2, "wk"],
       ]);
     } finally {
       cleanupTempFile(csvPath);
@@ -502,32 +484,26 @@ test.describe("Product Knowledge Import", () => {
   for (const [label, overrides, error] of [
     ["invalid status", { status: "archived" }, /invalid status/i],
     [
-      "invalid alternate name type",
-      { alternateNameType: "nickname", alternateNameValue: "X" },
-      /invalid alternateNameType/i,
-    ],
-    [
-      "alternate name type count mismatch",
+      "partially filled storage guideline",
       {
-        alternateNameType: "alias;trade_name",
-        alternateNameValue: "A;B;C",
+        storage_guideline_2_note: "Keep cool",
+        storage_guideline_2_duration: "3",
       },
-      /single type or one per name/i,
+      /Storage guideline 2: duration_unit is required/,
     ],
     [
-      "alternate name without type",
-      { alternateNameValue: "Orphan" },
-      /alternateNameType is required/i,
+      "unknown duration unit",
+      {
+        storage_guideline_1_note: "Keep cool",
+        storage_guideline_1_duration: "3",
+        storage_guideline_1_duration_unit: "fortnights",
+      },
+      /Storage guideline 1: invalid duration_unit 'fortnights'. Allowed: minutes/,
     ],
     [
-      "malformed storage guideline",
-      { storageGuidelines: "Keep cool|soon" },
-      /invalid storage guideline/i,
-    ],
-    [
-      "storage guideline with unknown unit",
-      { storageGuidelines: "Keep cool|3 fortnights" },
-      /invalid storage guideline/i,
+      "invalid alternate name type",
+      { alternate_name_1_value: "X", alternate_name_1_type: "nickname" },
+      /Alternate name 1: invalid type 'nickname'/,
     ],
   ] as const) {
     test(`should show error for ${label}`, async ({ page }) => {

@@ -207,8 +207,8 @@ export default function ProductKnowledgeImportNew({
           `Required columns: ${requiredHeaders.join(", ")}`,
           "Product types: medication, consumable, nutritional_product",
           "status: draft, active (default) or retired",
-          "alternateNameValue: ;-separated names; alternateNameType: one type for all or one per name (trade_name, alias, original_name, preferred)",
-          "storageGuidelines: ;-separated 'note|<number> <unit>' entries, e.g. Store below 25°C|24 months",
+          "Alternate names: alternate_name_1_value + alternate_name_1_type, then _2_, _3_ … (up to 10); type is trade_name, alias, original_name or preferred",
+          "Storage guidelines: storage_guideline_1_note + storage_guideline_1_duration (whole number) + storage_guideline_1_duration_unit (minutes, hours, days, weeks, months, years), then _2_ … (up to 10)",
           "Existing items with same slug will be updated",
         ],
         sampleCsv: PK_SAMPLE_CSV,
@@ -225,12 +225,7 @@ export default function ProductKnowledgeImportNew({
     return {
       ...createBaseConfig(),
 
-      reviewColumns: [
-        { header: "Name", accessor: "name", width: "w-48" },
-        { header: "Type", accessor: "productType" },
-        { header: "Category", accessor: "resourceCategory" },
-        { header: "Slug", accessor: "slug" },
-      ],
+      reviewColumns: getReviewColumns(),
     };
   }, [createBaseConfig]);
 

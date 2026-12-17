@@ -14,6 +14,11 @@ import type {
 } from "@/types/base/monetaryComponent/monetaryComponent";
 import { MonetaryComponentType } from "@/types/base/monetaryComponent/monetaryComponent";
 import type { FacilityRead } from "@/types/facility/facility";
+import {
+  columnGroupHeaders,
+  looseKey,
+  readColumnGroups,
+} from "@/Utils/columnGroups";
 
 // ─── Required Headers ──────────────────────────────────────────────
 export const CHARGE_ITEM_REQUIRED_HEADERS = [
@@ -30,8 +35,8 @@ export const CHARGE_ITEM_OPTIONAL_HEADERS = [
   "can_edit_charge_item",
   "mrp",
   "purchase_price",
-  "tax_codes",
-  "discount_codes",
+  ...columnGroupHeaders("tax", ["code", "rate"]),
+  ...columnGroupHeaders("discount", ["code", "rate"]),
 ] as const;
 
 // Same codes care_fe uses for the informational MRP / purchase price components
@@ -55,26 +60,64 @@ const optionalAmount = (label: string) =>
     .regex(/^\d+(\.\d+)?$/, `${label} must be a non-negative number`)
     .optional();
 
-export const ChargeItemRowSchema = z.object({
-  title: z.string().min(1, "Title is required"),
-  slug_value: z
-    .string()
-    .min(1, "Slug is required")
-    .regex(
-      slugValueRegex,
-      "Slug must contain only lowercase letters, digits, hyphens, and underscores",
-    ),
-  description: z.string().optional(),
-  purpose: z.string().optional(),
-  price: z.string().min(1, "Price is required"),
-  status: z.nativeEnum(ChargeItemDefinitionStatus).optional(),
-  derived_from_uri: z.string().optional(),
-  can_edit_charge_item: z.boolean().optional(),
-  mrp: optionalAmount("MRP"),
-  purchase_price: optionalAmount("Purchase price"),
-  tax_codes: z.array(z.string()),
-  discount_codes: z.array(z.string()),
+/** One tax_N_* / discount_N_* column group. */
+const MonetaryGroupSchema = z.object({
+  n: z.number(),
+  code: z.string(),
+  rate: z.string(),
 });
+type MonetaryGroup = z.infer<typeof MonetaryGroupSchema>;
+
+/** "9", "9%", " 9.0 " → 9; blank → undefined; anything else → null. */
+function parseRate(rate: string): number | undefined | null {
+  const value = rate.replace(/%/g, "").trim();
+  if (!value) return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+export const ChargeItemRowSchema = z
+  .object({
+    title: z.string().min(1, "Title is required"),
+    slug_value: z
+      .string()
+      .min(1, "Slug is required")
+      .regex(
+        slugValueRegex,
+        "Slug must contain only lowercase letters, digits, hyphens, and underscores",
+      ),
+    description: z.string().optional(),
+    purpose: z.string().optional(),
+    price: z.string().min(1, "Price is required"),
+    status: z.nativeEnum(ChargeItemDefinitionStatus).optional(),
+    derived_from_uri: z.string().optional(),
+    can_edit_charge_item: z.boolean().optional(),
+    mrp: optionalAmount("MRP"),
+    purchase_price: optionalAmount("Purchase price"),
+    taxes: z.array(MonetaryGroupSchema),
+    discounts: z.array(MonetaryGroupSchema),
+  })
+  .superRefine((row, ctx) => {
+    for (const [prefix, groups] of [
+      ["tax", row.taxes],
+      ["discount", row.discounts],
+    ] as const) {
+      for (const g of groups) {
+        if (!g.code)
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [`${prefix}_${g.n}_code`],
+            message: "code is required when the rate is filled",
+          });
+        if (parseRate(g.rate) === null)
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [`${prefix}_${g.n}_rate`],
+            message: `"${g.rate}" is not a number (e.g. 9 or 9%)`,
+          });
+      }
+    }
+  });
 
 export type ChargeItemRow = z.infer<typeof ChargeItemRowSchema>;
 
@@ -88,9 +131,9 @@ export function validateChargeItemRows(
 }
 
 // ─── Facility Monetary Codes ───────────────────────────────────────
-// Encoding: `code@rate` (e.g. `cgst@9`), where rate is the definition's factor
-// (percent) or fixed amount. A bare `code` works when only one definition uses it.
-// The rate is needed because e.g. the default instance taxes reuse `cgst` per slab.
+// tax_N_code / tax_N_rate pick one configured definition. The rate (the
+// definition's factor in percent, or its fixed amount) is only needed when a
+// code is configured at several rates, e.g. the default instance cgst slabs.
 
 /** Tax/discount definitions selectable in care_fe's charge item definition form. */
 export function getFacilityMonetaryOptions(facility: FacilityRead) {
@@ -108,67 +151,77 @@ export type FacilityMonetaryOptions = ReturnType<
   typeof getFacilityMonetaryOptions
 >;
 
-/** `code@rate` reference for a component (used by export for round-trip). */
-export function monetaryComponentRef(component: MonetaryComponent): string {
+/** The rate written to tax_N_rate / discount_N_rate (used by export too). */
+export function monetaryComponentRate(component: MonetaryComponent): string {
   const rate = component.factor ?? component.amount;
-  return rate == null
-    ? (component.code?.code ?? "")
-    : `${component.code?.code ?? ""}@${Number(rate)}`;
+  return rate == null ? "" : String(Number(rate));
 }
 
-function resolveMonetaryRef(
-  ref: string,
+const componentLabel = (c: MonetaryComponent) => {
+  const rate = monetaryComponentRate(c);
+  return `${c.code?.code ?? ""}${rate && ` @ ${rate}${c.factor != null ? "%" : ""}`}`;
+};
+
+function resolveMonetaryGroup(
+  group: MonetaryGroup,
   available: MonetaryComponentRead[],
 ): MonetaryComponentRead | string {
-  const at = ref.lastIndexOf("@");
-  const code = at === -1 ? ref : ref.slice(0, at);
-  const rate = at === -1 ? undefined : Number(ref.slice(at + 1));
-  const matches = available.filter(
-    (c) =>
-      c.code?.code === code &&
-      (rate === undefined || Number(c.factor ?? c.amount) === rate),
+  // Match the code, or the definition's title / code display ("CGST", "CGST @ 9")
+  const key = looseKey(group.code);
+  const byCode = available.filter((c) =>
+    [c.code?.code, c.code?.display, c.title].some(
+      (name) => name && looseKey(name) === key,
+    ),
   );
+  const rate = parseRate(group.rate);
+  const matches =
+    rate == null
+      ? byCode
+      : byCode.filter((c) => Number(c.factor ?? c.amount) === rate);
   if (matches.length === 1) return matches[0];
-  const known = available.map(monetaryComponentRef).join(", ");
+  if (!byCode.length) {
+    const known = [...new Set(available.map((c) => c.code?.code))].join(", ");
+    return `"${group.code}" is not configured on this facility (available: ${known || "none"})`;
+  }
+  const rates = byCode.map(componentLabel).join(", ");
   return matches.length
-    ? `"${ref}" is ambiguous, use one of: ${matches.map(monetaryComponentRef).join(", ")}`
-    : `"${ref}" is not configured on this facility (available: ${known || "none"})`;
+    ? `"${group.code}" is configured at several rates, set the rate column (one of: ${rates})`
+    : `"${group.code}" has no rate ${group.rate} (available: ${rates})`;
 }
 
-function resolveMonetaryRefs(
-  refs: string[],
+function resolveMonetaryGroups(
+  label: string,
+  groups: MonetaryGroup[],
   available: MonetaryComponentRead[],
 ): { components: MonetaryComponentRead[]; errors: string[] } {
   const components: MonetaryComponentRead[] = [];
   const errors: string[] = [];
-  for (const ref of refs) {
-    const result = resolveMonetaryRef(ref, available);
-    if (typeof result === "string") errors.push(result);
+  for (const group of groups) {
+    const result = resolveMonetaryGroup(group, available);
+    if (typeof result === "string")
+      errors.push(`${label} ${group.n}: ${result}`);
     else if (components.some((c) => c.code?.code === result.code?.code))
       // backend rejects the same code twice for one component type
-      errors.push(`"${ref}" repeats code "${result.code?.code}"`);
+      errors.push(`${label} ${group.n}: repeats code "${result.code?.code}"`);
     else components.push(result);
   }
   return { components, errors };
 }
 
-/** Review-time errors for tax/discount references not configured on the facility. */
+/** Review-time errors for taxes/discounts not configured on the facility. */
 export function validateMonetaryCodes(
   rows: ChargeItemRow[],
   options: FacilityMonetaryOptions,
 ): { identifier: string; reason: string }[] {
   return rows.flatMap((row) =>
-    (
-      [
-        ["Tax", row.tax_codes, options.taxes],
-        ["Discount", row.discount_codes, options.discounts],
-      ] as const
-    ).flatMap(([kind, refs, available]) =>
-      resolveMonetaryRefs(refs, available).errors.map((error) => ({
-        identifier: row.slug_value.trim().toLowerCase(),
-        reason: `${kind} ${error}`,
-      })),
-    ),
+    [
+      ...resolveMonetaryGroups("Tax", row.taxes, options.taxes).errors,
+      ...resolveMonetaryGroups("Discount", row.discounts, options.discounts)
+        .errors,
+    ].map((reason) => ({
+      identifier: row.slug_value.trim().toLowerCase(),
+      reason,
+    })),
   );
 }
 
@@ -195,11 +248,16 @@ function informationalComponent(
 }
 
 function selectedComponents(
-  refs: string[],
+  label: string,
+  groups: MonetaryGroup[],
   available: MonetaryComponentRead[],
   type: MonetaryComponentType,
 ): MonetaryComponent[] {
-  const { components, errors } = resolveMonetaryRefs(refs, available);
+  const { components, errors } = resolveMonetaryGroups(
+    label,
+    groups,
+    available,
+  );
   if (errors.length) throw new Error(errors.join("; "));
   // Same shape care_fe's form sends: the definition, minus its title
   return components.map(({ title: _title, ...component }) => ({
@@ -241,12 +299,14 @@ export function toChargeItemCreatePayload(
         options.informationalCodes,
       ),
       ...selectedComponents(
-        row.tax_codes,
+        "Tax",
+        row.taxes,
         options.taxes,
         MonetaryComponentType.tax,
       ),
       ...selectedComponents(
-        row.discount_codes,
+        "Discount",
+        row.discounts,
         options.discounts,
         MonetaryComponentType.discount,
       ),
@@ -258,6 +318,8 @@ export function toChargeItemCreatePayload(
 }
 
 // ─── Sample CSV ────────────────────────────────────────────────────
+// Tax/discount codes are care's defaults (cgst/sgst slabs, oldage discount);
+// they must match what's configured on the target facility.
 export const CHARGE_ITEM_SAMPLE_CSV = {
   headers: [
     "title",
@@ -270,8 +332,12 @@ export const CHARGE_ITEM_SAMPLE_CSV = {
     "can_edit_charge_item",
     "mrp",
     "purchase_price",
-    "tax_codes",
-    "discount_codes",
+    "tax_1_code",
+    "tax_1_rate",
+    "tax_2_code",
+    "tax_2_rate",
+    "discount_1_code",
+    "discount_1_rate",
   ],
   rows: [
     [
@@ -280,13 +346,35 @@ export const CHARGE_ITEM_SAMPLE_CSV = {
       "Doctor consultation fee",
       "Consultation charge",
       "250",
+      "active",
       "",
-      "",
-      "",
+      "true",
       "300",
       "200",
       "",
       "",
+      "",
+      "",
+      "",
+      "",
+    ],
+    [
+      "Dressing Kit",
+      "dressing-kit",
+      "Sterile dressing kit",
+      "Wound dressing",
+      "450",
+      "active",
+      "http://example.org/fhir/ChargeItemDefinition/dressing-kit",
+      "false",
+      "500",
+      "320",
+      "cgst",
+      "9",
+      "sgst",
+      "9",
+      "oldage",
+      "10",
     ],
     [
       "Bed Charges",
@@ -297,6 +385,10 @@ export const CHARGE_ITEM_SAMPLE_CSV = {
       "draft",
       "",
       "false",
+      "",
+      "",
+      "",
+      "",
       "",
       "",
       "",
@@ -312,15 +404,10 @@ export function parseChargeItemRow(
 ): Record<string, unknown> {
   const get = (key: string) => row[headerIndices[key]]?.trim() ?? "";
 
-  // ;-separated codes, deduped (backend rejects the same code twice per type)
-  const codeList = (key: string) => [
-    ...new Set(
-      get(key)
-        .split(";")
-        .map((c) => c.trim())
-        .filter(Boolean),
-    ),
-  ];
+  const groups = (prefix: string) =>
+    readColumnGroups(get, prefix, ["code", "rate"] as const).map(
+      ({ n, values }) => ({ n, ...values }),
+    );
 
   const canEditStr = get("can_edit_charge_item").toLowerCase();
   const canEditChargeItem =
@@ -337,7 +424,7 @@ export function parseChargeItemRow(
     can_edit_charge_item: canEditChargeItem,
     mrp: get("mrp") || undefined,
     purchase_price: get("purchase_price") || undefined,
-    tax_codes: codeList("tax_codes"),
-    discount_codes: codeList("discount_codes"),
+    taxes: groups("tax"),
+    discounts: groups("discount"),
   };
 }

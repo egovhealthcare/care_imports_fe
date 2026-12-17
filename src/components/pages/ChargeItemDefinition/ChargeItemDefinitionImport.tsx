@@ -38,6 +38,16 @@ import { mutate } from "@/Utils/request/mutate";
 import { createSlug } from "@/Utils/slug";
 import { Download, Upload } from "lucide-react";
 
+// Invalid rows reach the review table unparsed, so don't trust the shape
+const formatGroups = (groups: unknown) =>
+  (Array.isArray(groups) &&
+    groups
+      .map((g: { code?: string; rate?: string }) =>
+        g.rate ? `${g.code} @ ${g.rate}` : g.code,
+      )
+      .join("; ")) ||
+  "-";
+
 interface ChargeItemDefinitionImportProps {
   facilityId?: string;
 }
@@ -123,7 +133,7 @@ function createChargeItemImportConfig(
     // Cross-row validation
     validateRows: async (rows) => [
       ...validateChargeItemRows(rows),
-      ...(rows.some((r) => r.tax_codes?.length || r.discount_codes?.length)
+      ...(rows.some((r) => r.taxes?.length || r.discounts?.length)
         ? validateMonetaryCodes(rows, await getMonetaryOptions())
         : []),
     ],
@@ -137,9 +147,10 @@ function createChargeItemImportConfig(
     description: "Upload a CSV to import charge item definitions.",
     uploadHints: [
       "Required columns: title, slug_value, price",
-      "Optional: description, purpose, status, derived_from_uri, can_edit_charge_item, mrp, purchase_price, tax_codes, discount_codes",
+      "Optional: description, purpose, status, derived_from_uri, can_edit_charge_item, mrp, purchase_price, tax_N_code, tax_N_rate, discount_N_code, discount_N_rate (N = 1 to 10)",
       "mrp and purchase_price are informational amounts (not charged)",
-      "tax_codes / discount_codes: ;-separated codes configured on this facility as code@rate, e.g. cgst@9;sgst@9 (rate = % or fixed amount; bare code if unique)",
+      "Taxes and discounts: one per numbered column pair, e.g. tax_1_code = cgst, tax_2_code = sgst. Codes must be configured on this facility (taxes on the instance, discounts on the facility or instance); case doesn't matter",
+      "tax_N_rate / discount_N_rate: % or fixed amount (9 or 9%), only needed when a code is configured at more than one rate",
       "Existing items with same slug will be updated",
     ],
     sampleCsv: CHARGE_ITEM_SAMPLE_CSV,
@@ -153,20 +164,8 @@ function createChargeItemImportConfig(
         header: "Purchase Price",
         accessor: (row) => row.purchase_price || "-",
       },
-      {
-        header: "Taxes",
-        accessor: (row) =>
-          (Array.isArray(row.tax_codes)
-            ? row.tax_codes.join("; ")
-            : row.tax_codes) || "-",
-      },
-      {
-        header: "Discounts",
-        accessor: (row) =>
-          (Array.isArray(row.discount_codes)
-            ? row.discount_codes.join("; ")
-            : row.discount_codes) || "-",
-      },
+      { header: "Taxes", accessor: (row) => formatGroups(row.taxes) },
+      { header: "Discounts", accessor: (row) => formatGroups(row.discounts) },
       { header: "Description", accessor: (row) => row.description || "-" },
     ],
   };
@@ -259,7 +258,7 @@ export default function ChargeItemDefinitionImport({
     if (!CHARGE_ITEM_SAMPLE_CSV) return;
     const csvContent = [
       CHARGE_ITEM_SAMPLE_CSV.headers.join(","),
-      ...CHARGE_ITEM_SAMPLE_CSV.rows?.map((row) => row.join(",")),
+      ...CHARGE_ITEM_SAMPLE_CSV.rows.map((row) => row.join(",")),
     ].join("\n");
     downloadCsv("sample_charge_item_definitions.csv", csvContent);
   };

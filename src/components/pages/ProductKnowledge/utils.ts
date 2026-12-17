@@ -13,6 +13,11 @@ import {
   StorageGuideline,
   UCUM_TIME_UNITS_CODES,
 } from "@/types/inventory/productKnowledge/productKnowledge";
+import {
+  columnGroupHeaders,
+  looseKey,
+  readColumnGroups,
+} from "@/Utils/columnGroups";
 import { splitCsvList } from "@/Utils/csv";
 import { z } from "zod";
 
@@ -52,10 +57,7 @@ export const PK_OPTIONAL_HEADERS = [
   "routeCode",
   "routeDisplay",
   "alternateIdentifier",
-  "alternateNameType",
-  "alternateNameValue",
   "status",
-  "storageGuidelines",
 ] as const;
 
 export const PK_ALL_HEADERS = [
@@ -63,95 +65,97 @@ export const PK_ALL_HEADERS = [
   ...PK_OPTIONAL_HEADERS,
 ] as const;
 
-// ─── Header Mapping (normalized → canonical) ───────────────────────
-export const PK_HEADER_MAP: Record<string, string> =
-  buildHeaderMapping(PK_ALL_HEADERS);
+// ─── Numbered column groups (one value per cell) ───────────────────
+export const ALTERNATE_NAME_PREFIX = "alternate_name";
+export const ALTERNATE_NAME_FIELDS = ["value", "type"] as const;
+export const STORAGE_GUIDELINE_PREFIX = "storage_guideline";
+export const STORAGE_GUIDELINE_FIELDS = [
+  "note",
+  "duration",
+  "duration_unit",
+] as const;
 
-// ─── Multi-value cell parsers ─────────────────────────────────────
-const splitList = (value?: string) =>
-  (value ?? "")
-    .split(";")
-    .map((item) => item.trim())
-    .filter(Boolean);
+// ─── Header Mapping (normalized → canonical) ───────────────────────
+export const PK_HEADER_MAP: Record<string, string> = buildHeaderMapping([
+  ...PK_ALL_HEADERS,
+  ...columnGroupHeaders(ALTERNATE_NAME_PREFIX, ALTERNATE_NAME_FIELDS),
+  ...columnGroupHeaders(STORAGE_GUIDELINE_PREFIX, STORAGE_GUIDELINE_FIELDS),
+]);
+
+// ─── Column group parsers ──────────────────────────────────────────
+type RawGroup = { n: number; values: Record<string, string> };
 
 const NAME_TYPES = Object.values(ProductNameTypes) as string[];
 
-/**
- * alternateNameValue is a ;-separated list. alternateNameType is either one
- * type applied to every name, or a ;-separated list with one type per name.
- */
-export function parseAlternateNames(
-  types?: string,
-  values?: string,
-): { names: ProductName[] } | { error: string } {
-  const nameList = splitList(values);
-  const typeList = splitList(types);
-  if (nameList.length === 0) return { names: [] };
-  if (typeList.length === 0) {
-    return {
-      error: "alternateNameType is required when alternateNameValue is set",
-    };
+/** Spellings accepted per UCUM time unit code, compared with looseKey. */
+const TIME_UNIT_SYNONYMS: Record<string, string[]> = {
+  min: ["min", "mins", "minute", "minutes"],
+  h: ["h", "hr", "hrs", "hour", "hours"],
+  d: ["d", "day", "days"],
+  wk: ["w", "wk", "wks", "week", "weeks"],
+  mo: ["mo", "mos", "month", "months"],
+  a: ["a", "y", "yr", "yrs", "year", "years"],
+};
+
+export function resolveTimeUnit(value: string) {
+  const key = looseKey(value);
+  return UCUM_TIME_UNITS_CODES.find((u) =>
+    TIME_UNIT_SYNONYMS[u.code]?.includes(key),
+  );
+}
+
+/** Turn column groups into values, collecting one error per bad group. */
+function parseGroups<T>(
+  groups: RawGroup[],
+  label: string,
+  parseOne: (values: Record<string, string>) => T | string,
+  errors: string[],
+): T[] {
+  const out: T[] = [];
+  for (const group of groups) {
+    const parsed = parseOne(group.values);
+    if (typeof parsed === "string")
+      errors.push(`${label} ${group.n}: ${parsed}`);
+    else out.push(parsed);
   }
-  const invalid = typeList.find((t) => !NAME_TYPES.includes(t));
-  if (invalid) {
-    return {
-      error: `Invalid alternateNameType '${invalid}'. Valid types: ${NAME_TYPES.join(", ")}`,
-    };
+  return out;
+}
+
+function parseAlternateName(v: Record<string, string>): ProductName | string {
+  if (!v.value) return "value is required";
+  if (!v.type) return "type is required";
+  const type = NAME_TYPES.find((t) => looseKey(t) === looseKey(v.type));
+  if (!type) {
+    return `invalid type '${v.type}'. Allowed: ${NAME_TYPES.join(", ")}`;
   }
-  if (typeList.length !== 1 && typeList.length !== nameList.length) {
-    return {
-      error: `alternateNameType must be a single type or one per name (${nameList.length} names, ${typeList.length} types)`,
-    };
+  return { name_type: type as ProductNameTypes, name: v.value };
+}
+
+function parseStorageGuideline(
+  v: Record<string, string>,
+): StorageGuideline | string {
+  if (!v.note) return "note is required";
+  if (!v.duration) return "duration is required";
+  if (!v.duration_unit) return "duration_unit is required";
+  if (!/^\d+$/.test(v.duration) || Number(v.duration) <= 0) {
+    return `duration must be a positive whole number, got '${v.duration}'`;
+  }
+  const unit = resolveTimeUnit(v.duration_unit);
+  if (!unit) {
+    return `invalid duration_unit '${v.duration_unit}'. Allowed: ${UCUM_TIME_UNITS_CODES.map((u) => u.display).join(", ")}`;
   }
   return {
-    names: nameList.map((name, i) => ({
-      name_type: (typeList[i] ?? typeList[0]) as ProductNameTypes,
-      name,
-    })),
+    note: v.note,
+    stability_duration: { value: Number(v.duration), unit },
   };
 }
 
-/**
- * storageGuidelines: ;-separated entries of "note|<value> <unit>",
- * e.g. "Store below 25°C|24 months; Refrigerate after opening|30 days".
- * Unit is a UCUM time code (min, h, d, wk, mo, a) or its display name.
- */
-export function parseStorageGuidelines(
-  value?: string,
-): { guidelines: StorageGuideline[] } | { error: string } {
-  const guidelines: StorageGuideline[] = [];
-  for (const entry of splitList(value)) {
-    const [note, duration, ...rest] = entry.split("|").map((p) => p.trim());
-    const match = duration?.match(/^(\d+)\s*([a-zA-Z]+)$/);
-    const unitText = match?.[2].toLowerCase();
-    const unit = UCUM_TIME_UNITS_CODES.find(
-      (u) =>
-        u.code === unitText ||
-        u.display === unitText ||
-        u.display === `${unitText}s`,
-    );
-    if (!note || !match || !unit || rest.length > 0) {
-      return {
-        error: `Invalid storage guideline '${entry}'. Use 'note|<number> <unit>' entries separated by ';' (units: ${UCUM_TIME_UNITS_CODES.map((u) => u.display).join(", ")})`,
-      };
-    }
-    guidelines.push({
-      note,
-      stability_duration: { value: Number(match[1]), unit },
-    });
-  }
-  return { guidelines };
-}
-
-export const formatStorageGuidelines = (guidelines?: StorageGuideline[]) =>
-  (guidelines ?? [])
-    .map(
-      (g) =>
-        `${g.note}|${g.stability_duration.value} ${g.stability_duration.unit.code}`,
-    )
-    .join("; ");
-
 // ─── Zod Schema ────────────────────────────────────────────────────
+const RawGroupSchema = z.object({
+  n: z.number(),
+  values: z.record(z.string()),
+});
+
 export const ProductKnowledgeRowSchema = (facilityId?: string) =>
   z
     .object({
@@ -182,8 +186,6 @@ export const ProductKnowledgeRowSchema = (facilityId?: string) =>
       routeCode: z.string().optional(),
       routeDisplay: z.string().optional(),
       alternateIdentifier: z.string().optional(),
-      alternateNameType: z.string().optional(),
-      alternateNameValue: z.string().optional(),
       status: z
         .nativeEnum(ProductKnowledgeStatus, {
           errorMap: () => ({
@@ -191,24 +193,33 @@ export const ProductKnowledgeRowSchema = (facilityId?: string) =>
           }),
         })
         .optional(),
-      storageGuidelines: z.string().optional(),
+      // Column groups read by parseProductKnowledgeRow, parsed below
+      alternateNames: z.array(RawGroupSchema).default([]),
+      storageGuidelines: z.array(RawGroupSchema).default([]),
     })
-    .superRefine((data, ctx) => {
-      for (const parsed of [
-        parseAlternateNames(data.alternateNameType, data.alternateNameValue),
-        parseStorageGuidelines(data.storageGuidelines),
-      ]) {
-        if ("error" in parsed) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: parsed.error });
-        }
-      }
+    .transform((data, ctx) => {
+      const errors: string[] = [];
+      const alternateNames = parseGroups(
+        data.alternateNames,
+        "Alternate name",
+        parseAlternateName,
+        errors,
+      );
+      const storageGuidelines = parseGroups(
+        data.storageGuidelines,
+        "Storage guideline",
+        parseStorageGuideline,
+        errors,
+      );
       if (facilityId && !data.resourceCategory && !data.categorySlug) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message:
-            "Either resourceCategory (in csv) or categorySlug (from picker) must be provided",
-        });
+        errors.push(
+          "Either resourceCategory (in csv) or categorySlug (from picker) must be provided",
+        );
       }
+      for (const message of errors) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+      }
+      return { ...data, alternateNames, storageGuidelines };
     });
 
 /** Schema variant where resourceCategory is optional (when picker provides it). */
@@ -294,16 +305,8 @@ export function toProductKnowledgeCreatePayload(
     payload.alternate_identifier = row.alternateIdentifier.trim();
   }
 
-  // Alternate names & storage guidelines (already validated by the schema)
-  const names = parseAlternateNames(
-    row.alternateNameType,
-    row.alternateNameValue,
-  );
-  if ("names" in names) payload.names = names.names;
-  const guidelines = parseStorageGuidelines(row.storageGuidelines);
-  if ("guidelines" in guidelines) {
-    payload.storage_guidelines = guidelines.guidelines;
-  }
+  payload.names = row.alternateNames;
+  payload.storage_guidelines = row.storageGuidelines;
 
   return payload;
 }
@@ -350,6 +353,20 @@ export function parseProductKnowledgeRow(
         ? undefined
         : value;
   }
+  const get = (header: string) => {
+    const idx = headerIndices[header];
+    return idx === undefined ? undefined : row[idx];
+  };
+  result.alternateNames = readColumnGroups(
+    get,
+    ALTERNATE_NAME_PREFIX,
+    ALTERNATE_NAME_FIELDS,
+  );
+  result.storageGuidelines = readColumnGroups(
+    get,
+    STORAGE_GUIDELINE_PREFIX,
+    STORAGE_GUIDELINE_FIELDS,
+  );
   if (categorySlug) {
     delete result.resourceCategory; // Remove resourceCategory if categorySlug is provided
     result.categorySlug = categorySlug;
@@ -368,28 +385,84 @@ export const getReviewColumns = (
   },
   { header: "Slug", accessor: "slug" },
   { header: "Status", accessor: (row) => row.status ?? "active" },
+  // Invalid rows keep the raw column groups, so only read fields defensively
+  {
+    header: "Alternate names",
+    accessor: (row) =>
+      (Array.isArray(row.alternateNames) ? row.alternateNames : [])
+        .map((n) => n?.name)
+        .filter(Boolean)
+        .join(", "),
+  },
+  {
+    header: "Storage guidelines",
+    accessor: (row) =>
+      Array.isArray(row.storageGuidelines) ? row.storageGuidelines.length : 0,
+  },
 ];
+
+// ─── CSV columns (sample + export) ──────────────────────────────────
+const PK_SCALAR_CSV_HEADERS = [
+  "resourceCategory",
+  "slug",
+  "name",
+  "productType",
+  "codeDisplay",
+  "codeValue",
+  "baseUnitDisplay",
+  "dosageFormDisplay",
+  "dosageFormCode",
+  "routeCode",
+  "routeDisplay",
+  "alternateIdentifier",
+  "status",
+];
+
+/** Header list with `groups` numbered groups each for names and guidelines. */
+export const pkCsvHeaders = (groups: number) => [
+  ...PK_SCALAR_CSV_HEADERS,
+  ...columnGroupHeaders(ALTERNATE_NAME_PREFIX, ALTERNATE_NAME_FIELDS).slice(
+    0,
+    groups * ALTERNATE_NAME_FIELDS.length,
+  ),
+  ...columnGroupHeaders(
+    STORAGE_GUIDELINE_PREFIX,
+    STORAGE_GUIDELINE_FIELDS,
+  ).slice(0, groups * STORAGE_GUIDELINE_FIELDS.length),
+];
+
+/** Cells for the column groups, in pkCsvHeaders(groups) order. */
+export const pkColumnGroupCells = (
+  names: ProductName[] = [],
+  guidelines: StorageGuideline[] = [],
+  groups: number,
+) =>
+  Array.from({ length: groups }, (_, i) => [
+    names[i]?.name ?? "",
+    names[i]?.name_type ?? "",
+  ])
+    .concat(
+      Array.from({ length: groups }, (_, i) => {
+        const g = guidelines[i];
+        return g
+          ? [
+              g.note,
+              String(g.stability_duration.value),
+              // Export the canonical spelling so re-import always resolves it
+              UCUM_TIME_UNITS_CODES.find(
+                (u) => u.code === g.stability_duration.unit.code,
+              )?.display ??
+                g.stability_duration.unit.display ??
+                g.stability_duration.unit.code,
+            ]
+          : ["", "", ""];
+      }),
+    )
+    .flat();
 
 // ─── Sample CSV ─────────────────────────────────────────────────────
 export const PK_SAMPLE_CSV = {
-  headers: [
-    "resourceCategory",
-    "slug",
-    "name",
-    "productType",
-    "codeDisplay",
-    "codeValue",
-    "baseUnitDisplay",
-    "dosageFormDisplay",
-    "dosageFormCode",
-    "routeCode",
-    "routeDisplay",
-    "alternateIdentifier",
-    "alternateNameType",
-    "alternateNameValue",
-    "status",
-    "storageGuidelines",
-  ],
+  headers: pkCsvHeaders(2),
   rows: [
     [
       "Medication",
@@ -403,11 +476,34 @@ export const PK_SAMPLE_CSV = {
       "420641004",
       "447694001",
       "Respiratory tract route",
-      "",
-      "trade_name;alias",
-      "Forane;Isoflurane USP",
+      "ISO-250ML",
       "active",
-      "Store below 25°C|24 months; Use within 30 days after opening|30 days",
+      "Forane",
+      "trade_name",
+      "Isoflurane USP",
+      "alias",
+      "Store below 25°C, away from light",
+      "24",
+      "months",
+      "Use within 30 days after opening",
+      "30",
+      "days",
+    ],
+    [
+      "Medication",
+      "paracetamol-500-tablet",
+      "Paracetamol 500 mg tablet",
+      "medication",
+      "Paracetamol 500 mg oral tablet",
+      "322236009",
+      "tablets",
+      "Oral tablet",
+      "421026006",
+      "26643006",
+      "Oral route",
+      "",
+      "active",
+      ...Array(10).fill(""),
     ],
   ],
 };

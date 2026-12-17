@@ -3,6 +3,10 @@ import { Download, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 
 import { request } from "@/apis/request";
+import {
+  FORM_CODE_TO_LABEL,
+  LOCATION_HEADERS,
+} from "@/components/pages/Location/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,108 +27,45 @@ interface LocationExportProps {
 
 const PAGE_SIZE = 100;
 
-const FORM_LABEL_MAP: Record<string, string> = {
-  bd: "bed",
-  bu: "building",
-  ca: "cabinet",
-  co: "corridor",
-  ho: "house",
-  jdn: "jurisdiction",
-  lvl: "level",
-  rd: "road",
-  ro: "room",
-  si: "site",
-  ve: "vehicle",
-  vi: "virtual",
-  wa: "ward",
-  wi: "wing",
-};
-
 /**
- * Given the flat list of locations (with parent IDs),
- * produce a hierarchical CSV where each row represents
- * a leaf-to-root path as: location, type, description, inventory_usage
- * (repeated per level).
+ * One row per location in parent-first order, linked by generated short
+ * ids (L1, L2, …) so the file re-imports as is.
  */
-const COLUMNS_PER_LEVEL = 4;
-
-function buildHierarchicalCsvRows(locations: LocationRead[]): string[][] {
-  const byId = new Map<string, LocationRead>();
+function buildLocationCsvRows(locations: LocationRead[]): string[][] {
+  const fetchedIds = new Set(locations.map((loc) => loc.id));
   const childrenMap = new Map<string, LocationRead[]>();
   const roots: LocationRead[] = [];
 
   for (const loc of locations) {
-    byId.set(loc.id, loc);
-    if (!loc.parent) {
-      roots.push(loc);
-    } else {
-      const parentId = loc.parent.id;
-      const children = childrenMap.get(parentId) ?? [];
+    // Locations whose parent wasn't fetched are exported as top level
+    if (loc.parent && fetchedIds.has(loc.parent.id)) {
+      const children = childrenMap.get(loc.parent.id) ?? [];
       children.push(loc);
-      childrenMap.set(parentId, children);
-    }
-  }
-
-  // Treat locations whose parent wasn't fetched as roots (orphans)
-  for (const loc of locations) {
-    if (loc.parent && !byId.has(loc.parent.id)) {
+      childrenMap.set(loc.parent.id, children);
+    } else {
       roots.push(loc);
     }
   }
 
+  const shortIds = new Map<string, string>();
   const rows: string[][] = [];
-  let maxDepth = 0;
-
-  const walkPath = (loc: LocationRead, pathSoFar: string[]) => {
-    const label = FORM_LABEL_MAP[loc.form] ?? loc.form;
-    const segment = [
+  const walk = (loc: LocationRead, parentShortId: string) => {
+    const shortId = `L${shortIds.size + 1}`;
+    shortIds.set(loc.id, shortId);
+    rows.push([
+      shortId,
       loc.name,
-      label,
+      FORM_CODE_TO_LABEL[loc.form] ?? loc.form,
       loc.description ?? "",
-      loc.inventory_usage ?? "none",
-    ];
-    const currentPath = [...pathSoFar, ...segment];
-
-    const children = childrenMap.get(loc.id) ?? [];
-    if (children.length === 0) {
-      // Leaf node — emit a row
-      const depth = currentPath.length / COLUMNS_PER_LEVEL;
-      if (depth > maxDepth) maxDepth = depth;
-      rows.push(currentPath);
-    } else {
-      for (const child of children) {
-        walkPath(child, currentPath);
-      }
-    }
+      loc.inventory_usage ?? "",
+      parentShortId,
+      "", // department: not included in the location list response
+    ]);
+    for (const child of childrenMap.get(loc.id) ?? []) walk(child, shortId);
   };
-
-  for (const root of roots) {
-    walkPath(root, []);
-  }
-
-  // Pad all rows to the same number of columns
-  const totalCols = maxDepth * COLUMNS_PER_LEVEL;
-  for (const row of rows) {
-    while (row.length < totalCols) {
-      row.push("");
-    }
-  }
+  for (const root of roots) walk(root, "");
 
   return rows;
-}
-
-function buildHeaders(maxDepth: number): string[] {
-  const headers: string[] = [];
-  for (let i = 0; i < maxDepth; i++) {
-    const level = i + 1;
-    headers.push(
-      `location_${level}`,
-      `type_${level}`,
-      `description_${level}`,
-      `inventory_usage_${level}`,
-    );
-  }
-  return headers;
 }
 
 export default function LocationExport({ facilityId }: LocationExportProps) {
@@ -176,11 +117,10 @@ function LocationExportInner({ facilityId }: { facilityId: string }) {
     totalCount > 0 ? Math.round((fetchedCount / totalCount) * 100) : 0;
 
   const handleDownload = useCallback(() => {
-    const csvRows = buildHierarchicalCsvRows(allLocations);
-    const maxDepth =
-      csvRows.length > 0 ? Math.max(...csvRows.map((r) => r.length)) / 3 : 0;
-    const headers = buildHeaders(maxDepth);
-    const csvText = toCsvString(headers, csvRows);
+    const csvText = toCsvString(
+      [...LOCATION_HEADERS],
+      buildLocationCsvRows(allLocations),
+    );
     downloadCsv(`locations_export_${facilityId}.csv`, csvText);
   }, [allLocations, facilityId]);
 
@@ -193,8 +133,8 @@ function LocationExportInner({ facilityId }: { facilityId: string }) {
             Export Locations
           </CardTitle>
           <CardDescription>
-            Export all locations as a hierarchical CSV file matching the import
-            format.
+            Export all locations as a CSV file matching the import format (one
+            row per location, linked by id and parent_id).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
