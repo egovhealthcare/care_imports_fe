@@ -15,7 +15,6 @@ import LocationExport from "@/components/pages/exports/LocationExport";
 import ObservationDefinitionExport from "@/components/pages/exports/ObservationDefinitionExport";
 import ProductExport from "@/components/pages/exports/ProductExport";
 import ProductKnowledgeExport from "@/components/pages/exports/ProductKnowledgeExport";
-import SpecimenDefinitionExport from "@/components/pages/exports/SpecimenDefinitionExport";
 import UsersExport from "@/components/pages/exports/UsersExport";
 import ValueSetExport from "@/components/pages/exports/ValueSetExport";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
@@ -24,9 +23,11 @@ import LocationImport from "@/components/pages/Location/LocationImport";
 import ObservationDefinitionImport from "@/components/pages/ObservationDefinition/ObservationDefinitionImport";
 import ProductImport from "@/components/pages/Product/ProductImport";
 import ProductKnowledgeImport from "@/components/pages/ProductKnowledge/ProductKnowledgeImport";
-import SpecimenDefinitionImport from "@/components/pages/SpecimenDefinition/SpecimenDefinitionImport";
 import UsersImportPage from "@/components/pages/Users/UsersImport";
 import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
+import ExportPage from "@/resources/ExportPage";
+import ImportPage from "@/resources/ImportPage";
+import { specimenDefinition } from "@/resources/specimenDefinition";
 
 const importPages: Record<ImportTabId, () => ReactNode> = {
   users: () => <UsersImportPage />,
@@ -39,7 +40,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
   "observation-definition": () => <ObservationDefinitionImport />,
   "activity-definition": () => <ActivityDefinitionImport />,
   valuesets: () => <ValueSetImport />,
-  "specimen-definitions": () => <SpecimenDefinitionImport />,
+  "specimen-definitions": () => <ImportPage spec={specimenDefinition} />,
 };
 
 const exportPages: Record<ExportTabId, () => ReactNode> = {
@@ -51,7 +52,7 @@ const exportPages: Record<ExportTabId, () => ReactNode> = {
   product: () => <ProductExport />,
   "observation-definition": () => <ObservationDefinitionExport />,
   "activity-definition": () => <ActivityDefinitionExport />,
-  "specimen-definitions": () => <SpecimenDefinitionExport />,
+  "specimen-definitions": () => <ExportPage spec={specimenDefinition} />,
   valuesets: () => <ValueSetExport />,
 };
 

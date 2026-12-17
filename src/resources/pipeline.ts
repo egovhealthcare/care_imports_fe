@@ -1,0 +1,202 @@
+import { request } from "@/apis/request";
+import {
+  createEmptyResults,
+  normalizeHeader,
+  type ImportResults,
+} from "@/internalTypes/common";
+import type { ProcessedRow } from "@/internalTypes/importConfig";
+import type { Code } from "@/types/base/code/code";
+import valueSetApi from "@/types/valueSet/valueSetApi";
+import { sendBatch } from "@/Utils/batchWrites";
+import { parseCsvText } from "@/Utils/csv";
+import { toCsvString } from "@/Utils/export";
+import { batchFetchAll } from "@/Utils/importHelpers";
+import { BATCH_LIMIT, runBatchedWrites } from "@/Utils/runBatchedWrites";
+
+import {
+  columnsOf,
+  type ImportCtx,
+  type ImportRow,
+  type ResourceSpec,
+} from "./spec";
+
+// Specs are stored with their own R/P; the pipeline only passes them through.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnySpec = ResourceSpec<any, any>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Row = ProcessedRow<ImportRow<any>>;
+
+export type Outcome =
+  | { status: "created" | "updated" }
+  | { status: "failed"; reason: string };
+
+const message = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : fallback;
+
+export function parseInput(
+  text: string,
+  spec: AnySpec,
+): { error: string } | { rows: Row[] } {
+  const { headers, rows } = parseCsvText(text);
+  if (headers.length === 0) return { error: "CSV is empty or missing headers" };
+
+  const index = new Map(headers.map((h, i) => [normalizeHeader(h), i]));
+  const missing = spec.required.filter((c) => !index.has(normalizeHeader(c)));
+  if (missing.length > 0) {
+    return { error: `Missing required headers: ${missing.join(", ")}` };
+  }
+
+  const columns = columnsOf(spec);
+  return {
+    rows: rows.map((cells, i) => {
+      const record = Object.fromEntries(
+        columns.map((c) => {
+          const at = index.get(normalizeHeader(c));
+          return [c, at === undefined ? "" : (cells[at] ?? "").trim()];
+        }),
+      );
+      const { data, errors } = spec.parse(record);
+      return {
+        rowIndex: i + 2, // 1-indexed, after the header row
+        raw: cells,
+        errors,
+        data: { record, key: spec.key(record), payload: data },
+      };
+    }),
+  };
+}
+
+export async function validate(
+  rows: Row[],
+  spec: AnySpec,
+  ctx: ImportCtx,
+): Promise<Row[]> {
+  const extra = new Map<string, string[]>();
+  const add = (key: string, reason: string) =>
+    extra.set(key, [...(extra.get(key) ?? []), reason]);
+
+  const firstRow = new Map<string, number>();
+  const duplicates = new Map<Row, string>();
+  for (const row of rows) {
+    const seen = firstRow.get(row.data.key);
+    if (seen === undefined) firstRow.set(row.data.key, row.rowIndex);
+    else
+      duplicates.set(
+        row,
+        `Duplicate key "${row.data.key}" (first in row ${seen})`,
+      );
+  }
+
+  const valid = rows.filter((r) => r.errors.length === 0).map((r) => r.data);
+  for (const { key, reason } of (await spec.validate?.(valid, ctx)) ?? []) {
+    add(key, reason);
+  }
+
+  return rows.map((row) => {
+    const more = [
+      ...(duplicates.has(row) ? [duplicates.get(row)!] : []),
+      ...(extra.get(row.data.key) ?? []),
+    ];
+    return more.length ? { ...row, errors: [...row.errors, ...more] } : row;
+  });
+}
+
+export async function upsert(
+  spec: AnySpec,
+  rows: Row[],
+  ctx: ImportCtx,
+  onProgress: (done: number) => void,
+): Promise<Outcome[]> {
+  let existing: Map<string, unknown>;
+  try {
+    const { route, pathParams, queryParams } = spec.listRequest(ctx);
+    const items = await batchFetchAll(route, { pathParams, queryParams });
+    existing = new Map(items.map((item) => [spec.keyOf(item), item]));
+  } catch (error) {
+    const reason = `Couldn't check existing items: ${message(error, "request failed")}`;
+    return rows.map(() => ({ status: "failed", reason }));
+  }
+
+  const outcomes: Outcome[] = [];
+  for (let i = 0; i < rows.length; i += BATCH_LIMIT) {
+    const chunk = rows.slice(i, i + BATCH_LIMIT);
+    const results = await runBatchedWrites(
+      chunk.map((r) =>
+        spec.write(r.data.payload, existing.get(r.data.key), ctx),
+      ),
+      sendBatch,
+    );
+    results.forEach((result, k) =>
+      outcomes.push(
+        result.ok
+          ? {
+              status: existing.has(chunk[k].data.key) ? "updated" : "created",
+            }
+          : { status: "failed", reason: result.reason },
+      ),
+    );
+    onProgress(outcomes.length);
+  }
+  return outcomes;
+}
+
+export function summarize(rows: Row[], outcomes: Outcome[]): ImportResults {
+  const results = createEmptyResults();
+  outcomes.forEach((outcome, i) => {
+    results.processed++;
+    results[outcome.status]++;
+    if (outcome.status === "failed") {
+      results.failures.push({
+        rowIndex: rows[i].rowIndex,
+        identifier: rows[i].data.key,
+        reason: outcome.reason,
+      });
+    }
+  });
+  return results;
+}
+
+export function resultsCsv(spec: AnySpec, rows: Row[], outcomes: Outcome[]) {
+  const columns = columnsOf(spec);
+  return toCsvString(
+    ["row", ...columns, "import_status", "import_error"],
+    rows.map((row, i) => [
+      String(row.rowIndex),
+      ...columns.map((c) => row.data.record[c]),
+      outcomes[i].status,
+      outcomes[i].status === "failed" ? outcomes[i].reason : "",
+    ]),
+  );
+}
+
+export async function validateCodes<P>(
+  rows: ImportRow<P>[],
+  codesOf: (payload: P) => [label: string, code: Code | null | undefined][],
+): Promise<{ key: string; reason: string }[]> {
+  const sig = (c: Code) => `${c.system} | ${c.code}`;
+  const unique = new Map<string, Code>();
+  for (const row of rows) {
+    for (const [, c] of codesOf(row.payload as P)) {
+      if (c?.system && c.code) unique.set(sig(c), c);
+    }
+  }
+
+  const invalid = new Set<string>();
+  await Promise.all(
+    [...unique].map(([s, c]) =>
+      request(valueSetApi.lookup, {
+        body: { system: c.system, code: c.code },
+        silent: true,
+      }).catch(() => invalid.add(s)),
+    ),
+  );
+
+  return rows.flatMap((row) =>
+    codesOf(row.payload as P)
+      .filter(([, c]) => c?.system && c.code && invalid.has(sig(c)))
+      .map(([label, c]) => ({
+        key: row.key,
+        reason: `Invalid code: ${label} (${sig(c!)})`,
+      })),
+  );
+}

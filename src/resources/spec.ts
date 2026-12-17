@@ -1,0 +1,131 @@
+import type { z } from "zod";
+
+import { validateRow } from "@/internalTypes/common";
+import type { Code } from "@/types/base/code/code";
+import type { WriteRequest } from "@/Utils/runBatchedWrites";
+
+export type CsvRecord = Record<string, string>;
+
+export interface ImportCtx {
+  facilityId?: string;
+}
+
+export interface ParseResult<P> {
+  data?: P;
+  errors: string[];
+}
+
+export interface ImportRow<P> {
+  record: CsvRecord;
+  key: string;
+  payload?: P;
+}
+
+export interface ResourceSpec<R, P> {
+  name: string;
+  plural: string;
+  fileName: string;
+  /** Key in the dataset repo's index.json, when it can hold a dataset */
+  dataset?: string;
+
+  required: readonly string[];
+  optional: readonly string[];
+  review: { header: string; column: string }[];
+  sample: CsvRecord[];
+  description?: string;
+
+  key: (record: CsvRecord) => string;
+  parse: (record: CsvRecord) => ParseResult<P>;
+  validate?: (
+    rows: ImportRow<P>[],
+    ctx: ImportCtx,
+  ) => Promise<{ key: string; reason: string }[]>;
+
+  listRequest: (ctx: ImportCtx) => {
+    route: { path: string; method: string };
+    pathParams?: Record<string, string>;
+    queryParams?: Record<string, string | number | boolean>;
+  };
+  keyOf: (read: R) => string;
+  toRecord: (read: R) => CsvRecord;
+  write: (payload: P, existing: R | undefined, ctx: ImportCtx) => WriteRequest;
+}
+
+export const columnsOf = (spec: {
+  required: readonly string[];
+  optional: readonly string[];
+}) => [...spec.required, ...spec.optional];
+
+export const codeCols = (prefix: string) => [
+  `${prefix}_system`,
+  `${prefix}_code`,
+  `${prefix}_display`,
+];
+
+export const quantityCols = (prefix: string) => [
+  `${prefix}_value`,
+  ...codeCols(`${prefix}_unit`),
+];
+
+export const opt = (value: string | undefined) => value || undefined;
+
+/** All blank → undefined; partly filled is kept so validation names the missing part. */
+export function code(r: CsvRecord, prefix: string): Code | undefined {
+  const c = {
+    system: r[`${prefix}_system`] ?? "",
+    code: r[`${prefix}_code`] ?? "",
+    display: r[`${prefix}_display`] ?? "",
+  };
+  return c.system || c.code || c.display ? c : undefined;
+}
+
+export function quantity(r: CsvRecord, prefix: string) {
+  const value = r[`${prefix}_value`] ?? "";
+  const unit = code(r, `${prefix}_unit`);
+  return value || unit
+    ? { value, unit: unit ?? { system: "", code: "", display: "" } }
+    : undefined;
+}
+
+/** true/false/yes/no/1/0; anything else is passed on for validation to reject. */
+export function bool(value: string | undefined): boolean | string | undefined {
+  const v = value?.toLowerCase();
+  if (!v) return undefined;
+  if (["true", "yes", "1"].includes(v)) return true;
+  if (["false", "no", "0"].includes(v)) return false;
+  return value;
+}
+
+export function compact<T extends Record<string, unknown>>(
+  obj: T,
+): T | undefined {
+  const entries = Object.entries(obj).filter(([, v]) => v !== undefined);
+  return entries.length ? (Object.fromEntries(entries) as T) : undefined;
+}
+
+export function zodParse<P>(
+  schema: z.ZodType<P, z.ZodTypeDef, unknown>,
+  value: unknown,
+): ParseResult<P> {
+  const result = validateRow(schema as z.ZodSchema<P>, value);
+  return result.success
+    ? { data: result.data, errors: [] }
+    : { errors: result.errors };
+}
+
+export const str = (value: unknown) =>
+  value === undefined || value === null ? "" : String(value);
+
+export const codeRecord = (prefix: string, c?: Code | null) => ({
+  [`${prefix}_system`]: c?.system ?? "",
+  [`${prefix}_code`]: c?.code ?? "",
+  [`${prefix}_display`]: c?.display ?? "",
+});
+
+export const quantityRecord = (
+  prefix: string,
+  q?: { value: string; unit: Code } | null,
+) => ({
+  [`${prefix}_value`]: str(q?.value),
+  ...codeRecord(`${prefix}_unit`, q?.unit),
+});

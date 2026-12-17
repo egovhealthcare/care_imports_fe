@@ -1,0 +1,164 @@
+import { Loader2 } from "lucide-react";
+import { useState } from "react";
+
+import { CsvUploader } from "@/components/imports/CsvUploader";
+import { ImportProgress } from "@/components/imports/ImportProgress";
+import { ReviewTable } from "@/components/imports/ReviewTable";
+import MasterDataFileSelector from "@/components/shared/MasterDataFileSelector";
+import { disableOverride } from "@/config";
+import { useMasterDataAvailability } from "@/hooks/useMasterDataAvailability";
+import { downloadCsv } from "@/Utils/export";
+
+import {
+  parseInput,
+  resultsCsv,
+  summarize,
+  upsert,
+  validate,
+  type Outcome,
+  type Row,
+} from "./pipeline";
+import { columnsOf, type ResourceSpec } from "./spec";
+
+type State =
+  | { step: "upload"; error?: string }
+  | { step: "validating"; count: number }
+  | { step: "review"; rows: Row[] }
+  | { step: "importing"; rows: Row[]; done: number }
+  | { step: "done"; rows: Row[]; outcomes: Outcome[] };
+
+export default function ImportPage<R, P>({
+  spec,
+  facilityId,
+}: {
+  spec: ResourceSpec<R, P>;
+  facilityId?: string;
+}) {
+  const [state, setState] = useState<State>({ step: "upload" });
+  const { availability, files } = useMasterDataAvailability();
+  const hasDataset = !!spec.dataset && !!availability[spec.dataset];
+  const ctx = { facilityId };
+  const columns = columnsOf(spec);
+
+  const load = async (text: string) => {
+    const parsed = parseInput(text, spec);
+    if ("error" in parsed) {
+      setState({ step: "upload", error: parsed.error });
+      return;
+    }
+    setState({ step: "validating", count: parsed.rows.length });
+    try {
+      setState({
+        step: "review",
+        rows: await validate(parsed.rows, spec, ctx),
+      });
+    } catch (error) {
+      setState({
+        step: "upload",
+        error: error instanceof Error ? error.message : "Validation failed",
+      });
+    }
+  };
+
+  const startImport = async (selected: Set<number>) => {
+    if (state.step !== "review") return;
+    const rows = state.rows.filter(
+      (r) => r.errors.length === 0 && selected.has(r.rowIndex),
+    );
+    if (rows.length === 0) return;
+    setState({ step: "importing", rows, done: 0 });
+    const outcomes = await upsert(spec, rows, ctx, (done) =>
+      setState((s) => (s.step === "importing" ? { ...s, done } : s)),
+    );
+    setState({ step: "done", rows, outcomes });
+  };
+
+  const reset = () => setState({ step: "upload" });
+
+  switch (state.step) {
+    case "upload":
+      return (
+        <div className="flex flex-col gap-6">
+          {hasDataset && (
+            <MasterDataFileSelector
+              title={spec.plural}
+              files={files[spec.dataset!] ?? []}
+              onFileSelected={load}
+            />
+          )}
+          <CsvUploader
+            title={`Import ${spec.plural} from CSV`}
+            description={spec.description}
+            onFileSelect={(file) => file.text().then(load)}
+            error={state.error}
+            sampleCsv={{
+              headers: columns,
+              rows: spec.sample.map((r) => columns.map((c) => r[c] ?? "")),
+            }}
+            sampleFilename={`sample_${spec.fileName}_import.csv`}
+            hints={[
+              `Required: ${spec.required.join(", ")}`,
+              "Existing items with the same key are updated",
+            ]}
+            disabled={disableOverride && hasDataset}
+            disabledMessage={`Manual uploads are disabled because this build includes a ${spec.name.toLowerCase()} dataset in the repository.`}
+          />
+        </div>
+      );
+
+    case "validating":
+      return (
+        <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <p className="text-sm text-muted-foreground">
+            Validating {state.count} row{state.count !== 1 ? "s" : ""}…
+          </p>
+        </div>
+      );
+
+    case "review":
+      return (
+        <ReviewTable<Row["data"]>
+          rows={state.rows}
+          columns={spec.review.map(({ header, column }) => ({
+            header,
+            accessor: (row) => row.record[column],
+          }))}
+          resourceName={spec.name}
+          onStartImport={startImport}
+          onBack={reset}
+          selectable
+        />
+      );
+
+    case "importing":
+    case "done": {
+      const total = state.rows.length;
+      const done = state.step === "done" ? total : state.done;
+      return (
+        <ImportProgress
+          resourceName={spec.name}
+          progress={{
+            total,
+            processed: done,
+            percentComplete: Math.round((done / total) * 100),
+          }}
+          results={
+            state.step === "done" ? summarize(state.rows, state.outcomes) : null
+          }
+          isImporting={state.step === "importing"}
+          onReset={reset}
+          onDownloadResults={
+            state.step === "done"
+              ? () =>
+                  downloadCsv(
+                    `${spec.fileName}_import_results.csv`,
+                    resultsCsv(spec, state.rows, state.outcomes),
+                  )
+              : undefined
+          }
+        />
+      );
+    }
+  }
+}
