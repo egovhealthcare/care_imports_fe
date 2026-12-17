@@ -1,6 +1,11 @@
+import {
+  pkColumnGroupCells,
+  pkCsvHeaders,
+} from "@/components/pages/ProductKnowledge/utils";
 import ExportCard from "@/components/shared/ExportCard";
 import type { ProductKnowledgeBase } from "@/types/inventory/productKnowledge/productKnowledge";
 import productKnowledgeApi from "@/types/inventory/productKnowledge/productKnowledgeApi";
+import { MAX_COLUMN_GROUPS } from "@/Utils/columnGroups";
 import {
   stripFacilitySlugPrefix,
   stripInstanceSlugPrefix,
@@ -10,22 +15,7 @@ interface ProductKnowledgeExportProps {
   facilityId?: string;
 }
 
-const CSV_HEADERS = [
-  "resourceCategory",
-  "slug",
-  "name",
-  "productType",
-  "codeDisplay",
-  "codeValue",
-  "baseUnitDisplay",
-  "dosageFormDisplay",
-  "dosageFormCode",
-  "routeCode",
-  "routeDisplay",
-  "alternateIdentifier",
-  "alternateNameType",
-  "alternateNameValue",
-];
+const CSV_HEADERS = pkCsvHeaders(MAX_COLUMN_GROUPS);
 
 export default function ProductKnowledgeExport({
   facilityId,
@@ -50,8 +40,6 @@ export default function ProductKnowledgeExport({
         const routeCodes = routes.map((r) => r.code ?? "").join(",");
         const routeDisplays = routes.map((r) => r.display ?? "").join(",");
 
-        const altName = item.names?.[0];
-
         return [
           item.category?.title ?? "",
           slug,
@@ -65,8 +53,12 @@ export default function ProductKnowledgeExport({
           routeCodes,
           routeDisplays,
           item.alternate_identifier ?? "",
-          altName?.name_type ?? "",
-          altName?.name ?? "",
+          item.status ?? "",
+          ...pkColumnGroupCells(
+            item.names,
+            item.storage_guidelines,
+            MAX_COLUMN_GROUPS,
+          ),
         ];
       }}
       filename={`product_knowledge_export_${facilityId ? facilityId : "instance"}.csv`}

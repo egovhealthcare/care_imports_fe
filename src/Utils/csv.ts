@@ -205,3 +205,18 @@ export function parseCsvToProcessedRows<TRow>(
 
   return processed;
 }
+
+/**
+ * Build sample rows by column name, so adding or reordering headers can't
+ * shift values into the wrong column. Unnamed columns are left blank.
+ */
+export function sampleRows(
+  headers: readonly string[],
+  rows: Record<string, string>[],
+): string[][] {
+  for (const row of rows)
+    for (const key of Object.keys(row))
+      if (!headers.includes(key))
+        throw new Error(`Unknown sample column: ${key}`);
+  return rows.map((row) => headers.map((h) => row[h] ?? ""));
+}

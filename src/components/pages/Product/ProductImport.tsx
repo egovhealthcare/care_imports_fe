@@ -42,7 +42,6 @@ import productKnowledgeApi from "@/types/inventory/productKnowledge/productKnowl
 import {
   SupplyDeliveryCondition,
   SupplyDeliveryStatus,
-  SupplyDeliveryType,
 } from "@/types/inventory/supplyDelivery/supplyDelivery";
 import supplyDeliveryApi from "@/types/inventory/supplyDelivery/supplyDeliveryApi";
 import organizationApi from "@/types/organization/organizationApi";
@@ -499,19 +498,18 @@ function createProductImportConfig(
           // Create supply deliveries for each item
           for (const item of batch) {
             try {
-              const payload = {
+              await mutate(supplyDeliveryApi.createSupplyDelivery)({
                 status: SupplyDeliveryStatus.completed,
-                supplied_item_type: SupplyDeliveryType.product,
                 supplied_item: item.id,
                 supplied_item_quantity: item.row.inventoryQuantity.toString(),
                 supplied_item_condition: SupplyDeliveryCondition.normal,
-                destination: locationId,
                 order: deliveryOrder.id,
-              };
-
-              await mutate(supplyDeliveryApi.createSupplyDelivery)(
-                payload as any,
-              );
+                extensions: {},
+                total_purchase_price: item.row.total_purchase_price,
+                supplied_item_pack_quantity:
+                  item.row.supplied_item_pack_quantity,
+                supplied_item_pack_size: item.row.supplied_item_pack_size,
+              });
             } catch {
               console.error(
                 `Failed to create supply delivery for product ${item.row.name}`,
@@ -556,6 +554,8 @@ function createProductImportConfig(
       "Required columns: name, type",
       "Use product_knowledge_name/slug to reference or create ProductKnowledge",
       "Provide basePrice to auto-create ChargeItemDefinition",
+      "dosageForm (display) needs dosageFormCode: a SNOMED CT Medication Form code, e.g. 385055001 (Tablet)",
+      "Optional delivery columns: total_purchase_price (price per pack), supplied_item_pack_quantity, supplied_item_pack_size (inventoryQuantity = packs × pack size)",
     ],
     sampleCsv: PRODUCT_SAMPLE_CSV,
 

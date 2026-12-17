@@ -8,9 +8,11 @@ import {
   CHARGE_ITEM_SAMPLE_CSV,
   ChargeItemRow,
   ChargeItemRowSchema,
+  getFacilityMonetaryOptions,
   parseChargeItemRow,
   toChargeItemCreatePayload,
   validateChargeItemRows,
+  validateMonetaryCodes,
 } from "@/components/pages/ChargeItemDefinition/utils";
 import { ResourceCategoryPicker } from "@/components/shared/ResourceCategoryPicker";
 import { Button } from "@/components/ui/button";
@@ -29,11 +31,22 @@ import {
 } from "@/types/base/resourceCategory/resourceCategory";
 import resourceCategoryApi from "@/types/base/resourceCategory/resourceCategoryApi";
 import chargeItemDefinitionApi from "@/types/billing/chargeItemDefinition/chargeItemDefinitionApi";
+import facilityApi from "@/types/facility/facilityApi";
 import { downloadCsv } from "@/Utils/csv";
 import { batchFetchAll } from "@/Utils/importHelpers";
 import { mutate } from "@/Utils/request/mutate";
 import { createSlug } from "@/Utils/slug";
 import { Download, Upload } from "lucide-react";
+
+// Invalid rows reach the review table unparsed, so don't trust the shape
+const formatGroups = (groups: unknown) =>
+  (Array.isArray(groups) &&
+    groups
+      .map((g: { code?: string; rate?: string }) =>
+        g.rate ? `${g.code} @ ${g.rate}` : g.code,
+      )
+      .join("; ")) ||
+  "-";
 
 interface ChargeItemDefinitionImportProps {
   facilityId?: string;
@@ -48,6 +61,17 @@ function createChargeItemImportConfig(
 ): ImportConfig<ChargeItemRow, { slug: string }, Set<string>> {
   // Cache of existing slugs, populated by beforeImport
   let existingSlugsCache: Set<string> | null = null;
+  // Facility tax/discount/informational codes, fetched once per config
+  let monetaryOptions: ReturnType<typeof fetchMonetaryOptions> | null = null;
+  const fetchMonetaryOptions = () =>
+    request(facilityApi.get, { pathParams: { facilityId } }).then(
+      getFacilityMonetaryOptions,
+    );
+  const getMonetaryOptions = () =>
+    (monetaryOptions ??= fetchMonetaryOptions().catch((error) => {
+      monetaryOptions = null; // allow a retry after a failed fetch
+      throw error;
+    }));
 
   return {
     resourceName: "Charge Item Definition",
@@ -78,7 +102,11 @@ function createChargeItemImportConfig(
     },
 
     createResource: async (row) => {
-      const payload = toChargeItemCreatePayload(row, categorySlug);
+      const payload = toChargeItemCreatePayload(
+        row,
+        categorySlug,
+        await getMonetaryOptions(),
+      );
       const created = await mutate(
         chargeItemDefinitionApi.createChargeItemDefinition,
         {
@@ -92,14 +120,23 @@ function createChargeItemImportConfig(
     },
 
     updateResource: async (slug, row) => {
-      const payload = toChargeItemCreatePayload(row, categorySlug);
+      const payload = toChargeItemCreatePayload(
+        row,
+        categorySlug,
+        await getMonetaryOptions(),
+      );
       await mutate(chargeItemDefinitionApi.updateChargeItemDefinition, {
         pathParams: { facilityId, slug },
       })(payload);
     },
 
     // Cross-row validation
-    validateRows: validateChargeItemRows,
+    validateRows: async (rows) => [
+      ...validateChargeItemRows(rows),
+      ...(rows.some((r) => r.taxes?.length || r.discounts?.length)
+        ? validateMonetaryCodes(rows, await getMonetaryOptions())
+        : []),
+    ],
     getRowIdentifier: (row) => row.slug_value.trim().toLowerCase(),
 
     // Execution
@@ -109,7 +146,11 @@ function createChargeItemImportConfig(
     // UI
     description: "Upload a CSV to import charge item definitions.",
     uploadHints: [
-      "Expected columns: title, slug_value, description, purpose, price",
+      "Required columns: title, slug_value, price",
+      "Optional: description, purpose, status, derived_from_uri, can_edit_charge_item, mrp, purchase_price, tax_N_code, tax_N_rate, discount_N_code, discount_N_rate (N = 1 to 10)",
+      "mrp and purchase_price are informational amounts (not charged)",
+      "Taxes and discounts: one per numbered column pair, e.g. tax_1_code = cgst, tax_2_code = sgst. Codes must be configured on this facility (taxes on the instance, discounts on the facility or instance); case doesn't matter",
+      "tax_N_rate / discount_N_rate: % or fixed amount (9 or 9%), only needed when a code is configured at more than one rate",
       "Existing items with same slug will be updated",
     ],
     sampleCsv: CHARGE_ITEM_SAMPLE_CSV,
@@ -118,6 +159,13 @@ function createChargeItemImportConfig(
       { header: "Title", accessor: "title" },
       { header: "Slug", accessor: "slug_value" },
       { header: "Price", accessor: "price" },
+      { header: "MRP", accessor: (row) => row.mrp || "-" },
+      {
+        header: "Purchase Price",
+        accessor: (row) => row.purchase_price || "-",
+      },
+      { header: "Taxes", accessor: (row) => formatGroups(row.taxes) },
+      { header: "Discounts", accessor: (row) => formatGroups(row.discounts) },
       { header: "Description", accessor: (row) => row.description || "-" },
     ],
   };
@@ -210,7 +258,7 @@ export default function ChargeItemDefinitionImport({
     if (!CHARGE_ITEM_SAMPLE_CSV) return;
     const csvContent = [
       CHARGE_ITEM_SAMPLE_CSV.headers.join(","),
-      ...CHARGE_ITEM_SAMPLE_CSV.rows?.map((row) => row.join(",")),
+      ...CHARGE_ITEM_SAMPLE_CSV.rows.map((row) => row.join(",")),
     ].join("\n");
     downloadCsv("sample_charge_item_definitions.csv", csvContent);
   };

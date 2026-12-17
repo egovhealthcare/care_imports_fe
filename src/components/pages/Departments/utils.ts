@@ -1,10 +1,15 @@
 import { buildHeaderMapping } from "@/internalTypes/common";
+import { FacilityOrganizationType } from "@/types/facilityOrganization/facilityOrganization";
 import { normalize } from "@/Utils/importHelpers";
 import { z } from "zod";
 
 // ─── Required Headers ──────────────────────────────────────────────
 export const DEPARTMENT_REQUIRED_HEADERS = ["name"] as const;
-export const DEPARTMENT_OPTIONAL_HEADERS = ["parent"] as const;
+export const DEPARTMENT_OPTIONAL_HEADERS = [
+  "parent",
+  "description",
+  "orgType",
+] as const;
 
 // ─── Header Mapping ────────────────────────────────────────────────
 export const DEPARTMENT_HEADER_MAP: Record<string, string> = buildHeaderMapping(
@@ -15,6 +20,14 @@ export const DEPARTMENT_HEADER_MAP: Record<string, string> = buildHeaderMapping(
 export const DepartmentRowSchema = z.object({
   name: z.string().min(1, "Department name is required"),
   parent: z.string().optional(),
+  description: z.string().optional(),
+  // care_fe's department form only offers dept and team, defaulting to dept.
+  orgType: z.preprocess(
+    (value) => (value as string | undefined)?.toLowerCase() || "dept",
+    z.enum([FacilityOrganizationType.DEPT, FacilityOrganizationType.TEAM], {
+      errorMap: () => ({ message: 'Org type must be "dept" or "team"' }),
+    }),
+  ),
 });
 
 export type DepartmentRow = z.infer<typeof DepartmentRowSchema>;
@@ -32,21 +45,26 @@ export function toDepartmentCreatePayload(
 ) {
   return {
     name: row.name.trim(),
-    description: "",
-    org_type: "team",
+    description: row.description?.trim() ?? "",
+    org_type: row.orgType,
     facility: facilityId,
   };
 }
 
 // ─── Sample CSV ────────────────────────────────────────────────────
 export const DEPARTMENT_SAMPLE_CSV = {
-  headers: ["Name", "Parent"],
+  headers: ["Name", "Parent", "Description", "Org Type"],
   rows: [
-    ["Cardiology", ""],
-    ["Cardiac ICU", "Cardiology"],
-    ["Cardiac Surgery", "Cardiology"],
-    ["Pediatrics", ""],
-    ["Pediatric ICU", "Pediatrics"],
+    // Names match the locations sample's department column, so importing the
+    // samples in nav order works end to end.
+    ["Administration", "", "Hospital administration and records", "dept"],
+    ["Pharmacy", "", "Inpatient and outpatient dispensing", "dept"],
+    ["Emergency Medicine", "", "24x7 casualty and triage", "dept"],
+    ["General Medicine", "", "", "dept"],
+    ["Cardiology", "", "Heart care services", "dept"],
+    ["Cardiac ICU", "Cardiology", "", "dept"],
+    ["Pediatrics", "", "", "dept"],
+    ["Pediatric ICU Nurses", "Pediatrics", "Night shift team", "team"],
   ],
 };
 
@@ -210,5 +228,7 @@ export function parseDepartmentRow(
   return {
     name: row[headerIndices.name]?.trim() ?? "",
     parent: row[headerIndices.parent]?.trim() || undefined,
+    description: row[headerIndices.description]?.trim() || undefined,
+    orgType: row[headerIndices.orgType]?.trim() || undefined,
   };
 }

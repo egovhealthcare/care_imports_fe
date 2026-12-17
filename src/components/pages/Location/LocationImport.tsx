@@ -2,17 +2,23 @@ import { request } from "@/apis/request";
 import { ImportFlow } from "@/components/imports";
 import { CsvUploader } from "@/components/imports/CsvUploader";
 import {
-  flattenLocationCsv,
-  getParentPath,
+  LOCATION_HEADER_MAP,
+  LOCATION_REQUIRED_HEADERS,
   LOCATION_SAMPLE_CSV,
   LocationRow,
+  LocationRowSchema,
+  locationKey,
+  parseDepartmentNames,
+  parseLocationRow,
   toLocationCreatePayload,
   validateLocationRows,
 } from "@/components/pages/Location/utils";
+import { buildHeaderMap, validateRow } from "@/internalTypes/common";
 import type { ImportConfig, ProcessedRow } from "@/internalTypes/importConfig";
 import locationApi from "@/types/location/locationApi";
 import organizationApi from "@/types/organization/organizationApi";
 import { parseCsvText } from "@/Utils/csv";
+import { normalize } from "@/Utils/importHelpers";
 import { mutate } from "@/Utils/request/mutate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -33,12 +39,16 @@ function createLocationImportConfig(
 
     // Review columns
     reviewColumns: [
-      { header: "Path", accessor: "path" },
       { header: "Name", accessor: "name" },
       { header: "Type", accessor: "type" },
       {
-        header: "Departments",
-        accessor: (row) => row.departments?.join(", ") || "-",
+        header: "Parent",
+        accessor: (row) => row.parent_name || row.parent_id || "(top level)",
+      },
+      { header: "Department", accessor: (row) => row.department || "-" },
+      {
+        header: "Inventory usage",
+        accessor: (row) => row.inventory_usage || "none",
       },
     ],
 
@@ -59,12 +69,8 @@ function createLocationImportConfig(
 
     // After creation, attach departments
     postCreate: async (row, created) => {
-      if (!row.departments?.length) {
-        return;
-      }
-
-      const orgIds = row.departments
-        .map((name) => departmentMap.get(name.trim().toLowerCase()))
+      const orgIds = parseDepartmentNames(row.department)
+        .map((name) => departmentMap.get(normalize(name)))
         .filter((id): id is string => Boolean(id));
 
       if (orgIds.length > 0) {
@@ -78,15 +84,12 @@ function createLocationImportConfig(
       }
     },
 
-    // Hierarchical support using path
-    resolveParent: (row) => {
-      const parentPath = getParentPath(row.path);
-      return parentPath?.toLowerCase();
-    },
-    getRowIdentifier: (row) => row.path.toLowerCase(),
+    // Rows link to their parent by id; the import creates parents first.
+    resolveParent: (row) => locationKey(row.parent_id) || undefined,
+    getRowIdentifier: (row) => locationKey(row.id),
 
     // Cross-row validation
-    validateRows: validateLocationRows,
+    validateRows: (rows) => validateLocationRows(rows, departmentMap),
 
     // Execution
     batchSize: 1, // Sequential for hierarchical
@@ -96,28 +99,20 @@ function createLocationImportConfig(
     description:
       "Upload a CSV to import locations with parent-child relationships preserved.",
     uploadHints: [
-      "Expected columns: location, type, description (repeated for each hierarchy level)",
-      "Optionally add a 'department' column at the end",
-      "Location types: building, wing, level, ward, room, bed, etc.",
+      "One row per location. Columns: id, name, type, description, inventory_usage, parent_id, department",
+      "id is any text unique within the file (e.g. B1, ward-a). It only links rows and is not saved",
+      "parent_id is the id of the row this location sits under; leave it blank for top-level locations. Rows can be in any order",
+      "Location types: building, wing, level, ward, room, bed, etc. (blank is room)",
+      "Inventory usage: none, store, supplier, consumption, adjustment (blank is none)",
+      "department: existing department name(s), separated by ; (not allowed on beds)",
     ],
     sampleCsv: LOCATION_SAMPLE_CSV,
   };
 }
 
 /**
- * Sort rows by path depth - shorter paths (parents) come first.
- */
-function sortByPath(rows: LocationRow[]): LocationRow[] {
-  return [...rows].sort((a, b) => {
-    const depthA = a.path.split("/").length;
-    const depthB = b.path.split("/").length;
-    return depthA - depthB;
-  });
-}
-
-/**
  * Location import page using the generic ImportFlow component.
- * Uses custom CSV parsing to handle hierarchical format.
+ * Parses the CSV itself so each row can carry its parent's name.
  */
 export default function LocationImport({ facilityId }: LocationImportProps) {
   const [departmentMap, setDepartmentMap] = useState<Map<string, string>>(
@@ -162,7 +157,7 @@ export default function LocationImport({ facilityId }: LocationImportProps) {
     return createLocationImportConfig(facilityId, departmentMap);
   }, [facilityId, departmentMap]);
 
-  // Custom file handler for hierarchical CSV
+  // Own CSV handling so the review can show parent names
   const handleFileSelect = useCallback((file: File) => {
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -175,22 +170,51 @@ export default function LocationImport({ facilityId }: LocationImportProps) {
           return;
         }
 
-        const locationRows = flattenLocationCsv(headers, rows);
+        const headerIndices = buildHeaderMap(headers, LOCATION_HEADER_MAP);
+        const missing = LOCATION_REQUIRED_HEADERS.filter(
+          (header) => headerIndices[header] === undefined,
+        );
+        if (missing.length > 0) {
+          setParseError(`Missing required headers: ${missing.join(", ")}`);
+          return;
+        }
 
-        if (locationRows.length === 0) {
+        const parsed = rows
+          .map((row, index) => ({
+            row,
+            rowIndex: index + 2,
+            raw: parseLocationRow(row, headerIndices),
+          }))
+          .filter(({ row }) => row.some((cell) => cell?.trim()));
+
+        if (parsed.length === 0) {
           setParseError("No valid locations found in CSV");
           return;
         }
 
-        // Sort parents first, then convert to ProcessedRow format
-        const sorted = sortByPath(locationRows);
-        const processed: ProcessedRow<LocationRow>[] = sorted.map(
-          (row, index) => ({
-            rowIndex: index + 2,
-            raw: [row.path, row.name, row.type, row.description || ""],
-            errors: [],
-            data: row,
-          }),
+        // Names by id, so the review can show each row's parent by name.
+        const nameById = new Map<string, string>();
+        for (const { raw } of parsed) {
+          const key = locationKey(raw.id);
+          if (key && !nameById.has(key)) nameById.set(key, raw.name);
+        }
+
+        const processed: ProcessedRow<LocationRow>[] = parsed.map(
+          ({ row, rowIndex, raw }) => {
+            const validation = validateRow(LocationRowSchema, raw);
+            const data = (
+              validation.success ? validation.data : raw
+            ) as LocationRow;
+            return {
+              rowIndex,
+              raw: row,
+              errors: validation.success ? [] : validation.errors,
+              data: {
+                ...data,
+                parent_name: nameById.get(locationKey(raw.parent_id)),
+              },
+            };
+          },
         );
 
         setParseError("");

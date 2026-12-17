@@ -88,7 +88,7 @@ export interface ProductKnowledgeBase {
 
 export interface ProductKnowledgeCreate extends Omit<
   ProductKnowledgeBase,
-  "id" | "category" | "slug_config" | "slug"
+  "id" | "category" | "slug_config" | "slug" | "is_instance_level"
 > {
   slug_value: string;
   facility?: string;
@@ -97,7 +97,7 @@ export interface ProductKnowledgeCreate extends Omit<
 
 export interface ProductKnowledgeUpdate extends Omit<
   ProductKnowledgeBase,
-  "id" | "category" | "slug_config" | "slug"
+  "id" | "category" | "slug_config" | "slug" | "is_instance_level"
 > {
   slug_value: string;
   facility?: string;

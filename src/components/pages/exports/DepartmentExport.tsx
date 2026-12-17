@@ -6,7 +6,7 @@ interface DepartmentExportProps {
   facilityId?: string;
 }
 
-const CSV_HEADERS = ["name", "parent"];
+const CSV_HEADERS = ["name", "parent", "description", "orgType"];
 
 export default function DepartmentExport({
   facilityId,
@@ -21,7 +21,12 @@ export default function DepartmentExport({
       route={facilityOrganizationApi.list}
       pathParams={{ facilityId }}
       csvHeaders={CSV_HEADERS}
-      mapRow={(org) => [org.name ?? "", org.parent?.name ?? ""]}
+      mapRow={(org) => [
+        org.name ?? "",
+        org.parent?.name ?? "",
+        org.description ?? "",
+        org.org_type ?? "",
+      ]}
       filename={`departments_export_${facilityId}.csv`}
       enabled={Boolean(facilityId)}
     />

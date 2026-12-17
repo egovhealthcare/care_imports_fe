@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
 
-import { HttpError, request } from "@/apis/request";
 import { ImportFlow } from "@/components/imports";
 import {
   PK_HEADER_MAP,
@@ -25,6 +24,7 @@ import {
 } from "@/types/base/resourceCategory/resourceCategory";
 import productKnowledgeApi from "@/types/inventory/productKnowledge/productKnowledgeApi";
 import { parseCsvToProcessedRows } from "@/Utils/csv";
+import { batchFetchAll } from "@/Utils/importHelpers";
 import { mutate } from "@/Utils/request/mutate";
 import { upsertResourceCategories } from "@/Utils/resourceCategory";
 
@@ -68,6 +68,7 @@ export default function ProductKnowledgeImportNew({
   // ─── Base Config (shared by CSV and master paths) ─────────────────
   const createBaseConfig = useCallback(() => {
     let categorySlugMap: Map<string, string> = new Map();
+    let existingSlugs = new Set<string>();
 
     const base: Pick<
       ImportConfig<ProductKnowledgeRow, { slug: string }>,
@@ -75,6 +76,7 @@ export default function ProductKnowledgeImportNew({
       | "resourceNamePlural"
       | "getRowIdentifier"
       | "validateRows"
+      | "beforeImport"
       | "checkExists"
       | "createResource"
       | "updateResource"
@@ -85,24 +87,24 @@ export default function ProductKnowledgeImportNew({
       getRowIdentifier: (row) => row.slug,
       validateRows: validateProductKnowledgeRows,
 
+      // One list fetch per import instead of a retrieve per row
+      beforeImport: async () => {
+        const results = await batchFetchAll<{ slug: string }>(
+          productKnowledgeApi.listProductKnowledge,
+          {
+            queryParams: facilityId
+              ? { facility: facilityId }
+              : { facility_is_null: true },
+          },
+        );
+        existingSlugs = new Set(results.map((item) => item.slug));
+      },
+
       checkExists: async (row) => {
         const pkSlug = facilityId
           ? `f-${facilityId}-${row.slug}`
           : `i-${row.slug}`;
-        try {
-          const existing = await request(
-            productKnowledgeApi.retrieveProductKnowledge,
-            {
-              pathParams: { slug: pkSlug },
-            },
-          );
-          return (existing as { id?: string }).id;
-        } catch (error) {
-          if (error instanceof HttpError && error.status === 404) {
-            return undefined;
-          }
-          throw error;
-        }
+        return existingSlugs.has(pkSlug) ? pkSlug : undefined;
       },
 
       createResource: async (row) => {
@@ -204,6 +206,9 @@ export default function ProductKnowledgeImportNew({
         uploadHints: [
           `Required columns: ${requiredHeaders.join(", ")}`,
           "Product types: medication, consumable, nutritional_product",
+          "status: draft, active (default) or retired",
+          "Alternate names: alternate_name_1_value + alternate_name_1_type, then _2_, _3_ … (up to 10); type is trade_name, alias, original_name or preferred",
+          "Storage guidelines: storage_guideline_1_note + storage_guideline_1_duration (whole number) + storage_guideline_1_duration_unit (minutes, hours, days, weeks, months, years), then _2_ … (up to 10)",
           "Existing items with same slug will be updated",
         ],
         sampleCsv: PK_SAMPLE_CSV,
@@ -220,12 +225,7 @@ export default function ProductKnowledgeImportNew({
     return {
       ...createBaseConfig(),
 
-      reviewColumns: [
-        { header: "Name", accessor: "name", width: "w-48" },
-        { header: "Type", accessor: "productType" },
-        { header: "Category", accessor: "resourceCategory" },
-        { header: "Slug", accessor: "slug" },
-      ],
+      reviewColumns: getReviewColumns(),
     };
   }, [createBaseConfig]);
 

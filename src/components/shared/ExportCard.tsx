@@ -108,7 +108,16 @@ export default function ExportCard<T>({
 
   const handleDownload = () => {
     const rows = allResults.map(mapRow);
-    const csvText = toCsvString(csvHeaders, rows);
+    // Numbered groups (tax_2_code, …) beyond group 1 are dropped when empty in
+    // every row, so exports stay narrow; group 1 always stays to show the shape.
+    const keep = csvHeaders.map(
+      (header, i) =>
+        !/_([2-9]|\d{2,})_/.test(header) || rows.some((row) => row[i]?.trim()),
+    );
+    const csvText = toCsvString(
+      csvHeaders.filter((_, i) => keep[i]),
+      rows.map((row) => row.filter((_, i) => keep[i])),
+    );
     downloadCsv(filename, csvText);
   };
 

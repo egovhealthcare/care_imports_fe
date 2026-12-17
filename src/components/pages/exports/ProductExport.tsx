@@ -13,8 +13,11 @@ const CSV_HEADERS = [
   "basePrice",
   "inventoryQuantity",
   "dosageForm",
+  "dosageFormCode",
   "lot_number",
   "expiration_date",
+  "standard_pack_size",
+  "purchase_price",
   "product_knowledge_name",
   "charge_item_definition_name",
   "product_knowledge_slug",
@@ -51,17 +54,19 @@ export default function ProductExport({ facilityId }: ProductExportProps) {
             (pc) => pc.monetary_component_type === "base",
           )?.amount ?? "";
 
-        const dosageForm =
-          item.product_knowledge?.definitional?.dosage_form?.display ?? "";
+        const dosageForm = item.product_knowledge?.definitional?.dosage_form;
 
         return [
           item.product_knowledge?.name ?? "",
           productType,
           String(basePrice),
           "", // inventoryQuantity – not available on individual product record
-          dosageForm,
+          dosageForm?.display ?? "",
+          dosageForm?.code ?? "",
           item.batch?.lot_number ?? "",
           item.expiration_date ?? "",
+          item.standard_pack_size ?? "",
+          item.purchase_price ?? "",
           item.product_knowledge?.name ?? "",
           item.charge_item_definition?.title ?? "",
           pkSlugValue,
