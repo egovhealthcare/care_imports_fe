@@ -396,23 +396,32 @@ test.describe("Charge Item Definition Import", () => {
     }
   });
 
-  test("should show error for unknown tax code", async ({ page }) => {
+  test("should show errors for unknown tax code and rate without code", async ({
+    page,
+  }) => {
     const csvPath = createTempCsv(
-      ["title", "slug_value", "price", "tax_codes"],
-      [["Bad Tax", "bad-tax", "100", "no-such-tax@7"]],
+      ["title", "slug_value", "price", "tax_1_code", "discount_2_rate"],
+      [
+        ["Bad Tax", "bad-tax", "100", "no-such-tax", ""],
+        ["Bad Discount", "bad-discount", "100", "", "5"],
+      ],
     );
 
     try {
       await enterCategory(page);
       await uploadCsvFile(page, csvPath);
-      await expectReviewTable(page, { invalidCount: 1 });
-      await expectValidationError(page, /not configured on this facility/i);
+      await expectReviewTable(page, { invalidCount: 2 });
+      await expectValidationError(
+        page,
+        /tax 1: "no-such-tax" is not configured on this facility/i,
+      );
+      await expectValidationError(page, /discount_2_code: code is required/i);
     } finally {
       cleanupTempFile(csvPath);
     }
   });
 
-  test("should import tax codes configured on the instance", async ({
+  test("should import a tax configured on the instance", async ({
     page,
     request,
   }) => {
@@ -425,12 +434,20 @@ test.describe("Charge Item Definition Import", () => {
     );
     test.skip(!tax, "No instance tax components configured");
 
-    const ref = `${tax!.code!.code}@${Number(tax!.factor)}`;
     const suffix = Date.now();
     const slug = `tax-cid-${suffix}`;
+    // Upper-case code and "9%" rate: matching is forgiving on both
     const csvPath = createTempCsv(
-      ["title", "slug_value", "price", "tax_codes"],
-      [[`Tax CID ${suffix}`, slug, "100", ref]],
+      ["title", "slug_value", "price", "Tax 1 Code", "Tax 1 Rate"],
+      [
+        [
+          `Tax CID ${suffix}`,
+          slug,
+          "100",
+          tax!.code!.code.toUpperCase(),
+          ` ${Number(tax!.factor)}% `,
+        ],
+      ],
     );
 
     try {

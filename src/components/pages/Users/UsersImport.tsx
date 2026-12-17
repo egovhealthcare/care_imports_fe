@@ -1,16 +1,20 @@
 import { HttpError, request } from "@/apis/request";
 import { ImportFlow } from "@/components/imports";
 import {
+  indexDegrees,
+  languageResolver,
   parseUserRow,
   toUserCreatePayload,
   USER_HEADER_MAP,
   USER_REQUIRED_HEADERS,
   USER_SAMPLE_CSV,
+  UserLookups,
   UserRow,
   UserRowSchema,
 } from "@/components/pages/Users/utils";
 import type { ImportConfig, ImportParams } from "@/internalTypes/importConfig";
 import userApi from "@/types/user/userApi";
+import { looseKey } from "@/Utils/columnGroups";
 import { mutate } from "@/Utils/request/mutate";
 
 /**
@@ -31,46 +35,81 @@ async function checkUserExists(row: UserRow): Promise<string | undefined> {
 }
 
 // Degrees are configured per deployment, so read them from the server once.
-let degreesPromise: Promise<Record<string, string>> | undefined;
-function getDegreeSystems(): Promise<Record<string, string>> {
-  degreesPromise ??= request(userApi.degrees).then(
-    (degrees) =>
-      Object.fromEntries(degrees.map((d) => [d.code.toLowerCase(), d.system])),
-    (error) => {
-      degreesPromise = undefined;
-      throw error;
-    },
-  );
+let degreesPromise: Promise<UserLookups["degrees"]> | undefined;
+function getDegrees(): Promise<UserLookups["degrees"]> {
+  degreesPromise ??= request(userApi.degrees).then(indexDegrees, (error) => {
+    degreesPromise = undefined;
+    throw error;
+  });
   return degreesPromise;
 }
 
+// care_fe serves its ISO 639-3 list (code → English name) as a static file.
+let languagesPromise: Promise<UserLookups["languages"]> | undefined;
+function getLanguages(): Promise<UserLookups["languages"]> {
+  languagesPromise ??= fetch("/data/user-languages.json")
+    .then((response) => (response.ok ? response.json() : undefined))
+    .catch(() => undefined)
+    .then(languageResolver);
+  return languagesPromise;
+}
+
+async function getLookups(row: UserRow): Promise<Partial<UserLookups>> {
+  const [languages, degrees] = await Promise.all([
+    row.communication.length ? getLanguages() : undefined,
+    row.qualification.length ? getDegrees() : undefined,
+  ]);
+  return { languages, degrees };
+}
+
 /**
- * Flag qualification degrees the server does not offer.
+ * Flag languages and qualification degrees that don't resolve.
  */
 async function validateUserRows(rows: UserRow[]) {
-  if (!rows.some((row) => row.qualification.length)) return [];
-  const systems = await getDegreeSystems();
-  const allowed = Object.keys(systems).join(", ") || "(none configured)";
-  return rows.flatMap((row) =>
-    row.qualification
-      .filter((q) => !systems[q.degree_code])
-      .map((q) => ({
-        identifier: row.username,
-        reason: `Unknown qualification degree "${q.degree_code}". Allowed: ${allowed}`,
-      })),
-  );
+  const errors: { identifier: string; reason: string }[] = [];
+  const [languages, degrees] = await Promise.all([
+    rows.some((row) => row.communication.length) ? getLanguages() : undefined,
+    rows.some((row) => row.qualification.length) ? getDegrees() : undefined,
+  ]);
+  const allowedDegrees = [
+    ...new Set(Object.values(degrees ?? {}).map((d) => d.display || d.code)),
+  ];
+  for (const row of rows) {
+    for (const c of row.communication) {
+      if (!languages?.(c.language)) {
+        errors.push({
+          identifier: row.username,
+          reason: `Communication ${c.n}: unknown language "${c.language}". Use an English name (e.g. English, Hindi) or an ISO 639-3 code (e.g. eng, hin)`,
+        });
+      }
+    }
+    for (const q of row.qualification) {
+      if (!degrees?.[looseKey(q.degree)]) {
+        errors.push({
+          identifier: row.username,
+          reason: `Qualification ${q.n}: unknown degree "${q.degree}". Allowed: ${allowedDegrees.join(", ") || "(none configured)"}`,
+        });
+      }
+    }
+  }
+  return errors;
 }
 
 /**
  * Create a new user from a validated row.
  */
 async function createUser(row: UserRow, _params: ImportParams): Promise<void> {
-  const degreeSystems = row.qualification.length
-    ? await getDegreeSystems()
-    : {};
-  const payload = toUserCreatePayload(row, degreeSystems);
+  const payload = toUserCreatePayload(row, await getLookups(row));
   await mutate(userApi.create)(payload);
 }
+
+/** A group field as typed; invalid rows hold the raw { n, values } groups. */
+const typedValue = (entry: object, field: string) =>
+  String(
+    (entry as Record<string, unknown>)[field] ??
+      (entry as { values?: Record<string, string> }).values?.[field] ??
+      "",
+  );
 
 /**
  * Configuration for the Users import flow.
@@ -100,9 +139,9 @@ const usersImportConfig: ImportConfig<UserRow> = {
     "Upload a CSV file to create new users. Existing users will be skipped.",
   uploadHints: [
     "Expected columns: prefix, firstName, lastName, email, phoneNumber, gender, username, password",
-    "Optional columns: geoOrganization, suffix, communication, qualification",
-    "communication: code[:preferred][:CEFR level] per language, separated by ';' (e.g. eng:preferred:C1;hin:B2). Codes are ISO 639-3; levels A1-C2",
-    "qualification: registration_number|issuer|degree per qualification, separated by ';' (e.g. KMC-123|Kerala Medical Council|mbbs). Degree must be one the server offers",
+    "Optional columns: geoOrganization, suffix, and numbered communication / qualification groups (N = 1-10, one value per cell)",
+    "communication_N_language, communication_N_preferred, communication_N_proficiency: language as an English name or ISO 639-3 code (English or eng); preferred yes/no (blank = no); proficiency A1-C2 (optional)",
+    "qualification_N_degree, qualification_N_registration_number, qualification_N_issuer: all three required per qualification; degree by name or code as offered by the server (MBBS or mbbs)",
   ],
   sampleCsv: USER_SAMPLE_CSV,
 
@@ -116,17 +155,16 @@ const usersImportConfig: ImportConfig<UserRow> = {
     {
       header: "Languages",
       accessor: (row) =>
-        // Invalid rows keep the raw cell text.
         Array.isArray(row.communication)
-          ? row.communication.map((c) => c.language.code).join(", ")
-          : String(row.communication ?? ""),
+          ? row.communication.map((c) => typedValue(c, "language")).join(", ")
+          : "",
     },
     {
       header: "Qualifications",
       accessor: (row) =>
         Array.isArray(row.qualification)
-          ? row.qualification.map((q) => q.degree_code).join(", ")
-          : String(row.qualification ?? ""),
+          ? row.qualification.map((q) => typedValue(q, "degree")).join(", ")
+          : "",
     },
   ],
 

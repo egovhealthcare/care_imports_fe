@@ -36,7 +36,7 @@ import observationDefinitionApi from "@/types/emr/observationDefinition/observat
 import specimenDefinitionApi from "@/types/emr/specimenDefinition/specimenDefinitionApi";
 import healthcareServiceApi from "@/types/healthcareService/healthcareServiceApi";
 import locationApi from "@/types/location/locationApi";
-import { splitCsvList } from "@/Utils/csv";
+import { sampleRows, splitCsvList } from "@/Utils/csv";
 
 // ─── Row Type ─────────────────────────────────────────────────────
 
@@ -543,39 +543,41 @@ export const getReviewColumns = (
 
 // ─── Sample CSV ───────────────────────────────────────────────────
 
+const AD_SAMPLE_HEADERS = [
+  ...AD_REQUIRED_HEADERS,
+  ...AD_OPTIONAL_HEADERS,
+] as unknown as string[];
+
 export const AD_SAMPLE_CSV = {
-  headers: [
-    ...AD_REQUIRED_HEADERS,
-    ...AD_OPTIONAL_HEADERS,
-  ] as unknown as string[],
-  rows: [
-    [
-      "Complete Blood Count",
-      "Complete blood count test",
-      "Order CBC for baseline evaluation",
-      "laboratory",
-      "Hematology",
-      "http://snomed.info/sct",
-      "26604007",
-      "Complete blood count",
-      "complete-blood-count",
-      "active",
-      "service_request",
-      "",
-      "",
-      "",
-      "http://loinc.org",
-      "718-7",
-      "Hemoglobin [Mass/volume] in Blood",
-      "",
-      "whole-blood",
-      "hemoglobin, platelet-count",
-      "cbc-charge-item",
-      "",
-      "Main Lab",
-      "General Medicine",
-    ],
-  ],
+  headers: AD_SAMPLE_HEADERS,
+  rows: sampleRows(AD_SAMPLE_HEADERS, [
+    {
+      title: "Complete Blood Count",
+      description: "Complete blood count test",
+      usage: "Order CBC for baseline evaluation",
+      classification: "laboratory",
+      category_name: "Hematology",
+      code_system: "http://snomed.info/sct",
+      code_value: "26604007",
+      code_display: "Complete blood count",
+      slug_value: "complete-blood-count",
+      status: "active",
+      kind: "service_request",
+      body_site_system: "http://snomed.info/sct",
+      body_site_code: "49852007",
+      body_site_display: "Structure of median cubital vein",
+      diagnostic_report_system: "http://loinc.org",
+      diagnostic_report_code: "718-7",
+      diagnostic_report_display: "Hemoglobin [Mass/volume] in Blood",
+      derived_from_uri: "https://example.org/protocols/cbc",
+      specimen_slugs: "whole-blood",
+      observation_slugs: "hemoglobin, platelet-count",
+      charge_item_slugs: "cbc-charge-item",
+      charge_item_price: "350",
+      location_names: "Main Lab",
+      healthcare_service_name: "General Medicine",
+    },
+  ]),
 };
 
 export type ActivityDefinitionRow = ActivityDefinitionProcessedRow["data"] & {

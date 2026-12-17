@@ -235,7 +235,7 @@ test.describe("Users Import", () => {
     }
   });
 
-  test("should import suffix, communication and qualification", async ({
+  test("should import communication and qualification column groups", async ({
     page,
     request,
   }) => {
@@ -251,8 +251,19 @@ test.describe("Users Import", () => {
         "Password",
         "Username",
         "Suffix",
-        "Communication",
-        "Qualification",
+        "communication_1_language",
+        "communication_1_preferred",
+        "communication_1_proficiency",
+        // Spaced, title-cased headers map to the same columns.
+        "Communication 2 Language",
+        "Communication 2 Preferred",
+        "Communication 2 Proficiency",
+        "qualification_1_degree",
+        "qualification_1_registration_number",
+        "qualification_1_issuer",
+        "qualification_2_degree",
+        "qualification_2_registration_number",
+        "qualification_2_issuer",
       ],
       [
         [
@@ -265,8 +276,20 @@ test.describe("Users Import", () => {
           "SecurePass123!",
           username,
           "MD",
-          "eng:preferred:C1;hin:B2",
-          "KMC-12345|Kerala Medical Council|mbbs",
+          // Language by English name or code, any case.
+          "english",
+          "Yes",
+          "c1",
+          "HIN",
+          "",
+          "B2",
+          // Degree by display name or code.
+          "MBBS",
+          "KMC-12345",
+          "Kerala Medical Council",
+          "md",
+          "KMC-12345-PG",
+          "Kerala Medical Council",
         ],
       ],
     );
@@ -312,13 +335,17 @@ test.describe("Users Import", () => {
           issuer: "Kerala Medical Council",
           degree: expect.objectContaining({ code: "mbbs" }),
         }),
+        expect.objectContaining({
+          registration_number: "KMC-12345-PG",
+          degree: expect.objectContaining({ code: "md" }),
+        }),
       ]);
     } finally {
       cleanupTempFile(csvPath);
     }
   });
 
-  test("should show errors for invalid communication and qualification", async ({
+  test("should show errors for invalid communication and qualification groups", async ({
     page,
   }) => {
     const headers = [
@@ -330,13 +357,17 @@ test.describe("Users Import", () => {
       "Gender",
       "Password",
       "Username",
-      "Communication",
-      "Qualification",
+      "communication_1_language",
+      "communication_1_preferred",
+      "qualification_2_degree",
+      "qualification_2_registration_number",
+      "qualification_2_issuer",
     ];
     const row = (
       username: string,
-      communication: string,
-      qualification: string,
+      language: string,
+      preferred: string,
+      qualification: [string, string, string],
     ) => [
       "Dr.",
       "Test",
@@ -346,24 +377,33 @@ test.describe("Users Import", () => {
       "male",
       "SecurePass123!",
       username,
-      communication,
-      qualification,
+      language,
+      preferred,
+      ...qualification,
     ];
     const csvPath = createTempCsv(headers, [
-      row("bad_lang_user", "eng:Z9", ""),
-      row("bad_qual_user", "", "KMC-1|Kerala Medical Council"),
-      row("bad_degree_user", "", "KMC-2|Kerala Medical Council|notadegree"),
+      row("partial_qual_user", "", "", ["mbbs", "KMC-1", ""]),
+      row("bad_degree_user", "", "", ["notadegree", "KMC-2", "KMC"]),
+      row("bad_lang_user", "Klingonish", "", ["", "", ""]),
+      row("bad_pref_user", "eng", "maybe", ["", "", ""]),
     ]);
 
     try {
       await uploadCsvFile(page, csvPath);
-      await expectReviewTable(page, { invalidCount: 3 });
-      await expectValidationError(page, /must be "preferred" or a CEFR level/i);
+      await expectReviewTable(page, { invalidCount: 4 });
+      await expectValidationError(page, /qualification 2: issuer is required/i);
       await expectValidationError(
         page,
-        /expected registration_number\|issuer\|degree/i,
+        /qualification 2: unknown degree "notadegree"\. allowed: .*mbbs/i,
       );
-      await expectValidationError(page, /unknown qualification degree/i);
+      await expectValidationError(
+        page,
+        /communication 1: unknown language "Klingonish"/i,
+      );
+      await expectValidationError(
+        page,
+        /communication 1: preferred must be yes or no/i,
+      );
     } finally {
       cleanupTempFile(csvPath);
     }
