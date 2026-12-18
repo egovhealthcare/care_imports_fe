@@ -54,7 +54,7 @@ async function uploadObsDefCsvs(
   defPath: string,
   compPath: string,
 ) {
-  const fileInput = page.locator("#obs-def-csv-upload");
+  const fileInput = page.locator('input[type="file"][accept=".csv"]');
   await fileInput.setInputFiles([defPath, compPath]);
 }
 
@@ -131,6 +131,14 @@ test.describe("Observation Definition Import", () => {
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);
       await expectImportSuccess(page);
+
+      // Same slug again: the definition is updated, not duplicated
+      await goToImport(page, "observation-definition");
+      await uploadObsDefCsvs(page, defPath, compPath);
+      await clickImportButton(page);
+      await expect(page.getByText("1 updated")).toBeVisible({
+        timeout: 60_000,
+      });
     } finally {
       cleanupTempFile(defPath);
       cleanupTempFile(compPath);
@@ -484,7 +492,7 @@ test.describe("Observation Definition Import", () => {
     );
 
     try {
-      const fileInput = page.locator("#obs-def-csv-upload");
+      const fileInput = page.locator('input[type="file"][accept=".csv"]');
       await fileInput.setInputFiles([file1, file2]);
       await expect(page.getByText(/could not detect/i)).toBeVisible({
         timeout: 5_000,

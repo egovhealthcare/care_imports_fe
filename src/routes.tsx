@@ -7,17 +7,16 @@ import ActivityDefinitionExport from "@/components/pages/exports/ActivityDefinit
 import ExportsLayout, {
   ExportTabId,
 } from "@/components/pages/exports/ExportsLayout";
-import ObservationDefinitionExport from "@/components/pages/exports/ObservationDefinitionExport";
 import ValueSetExport from "@/components/pages/exports/ValueSetExport";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
 import LinkUsersImport from "@/components/pages/LinkUsersImport";
-import ObservationDefinitionImport from "@/components/pages/ObservationDefinition/ObservationDefinitionImport";
 import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
 import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
 import { departments } from "@/resources/departments";
 import ExportPage from "@/resources/ExportPage";
 import ImportPage from "@/resources/ImportPage";
 import { location } from "@/resources/location";
+import { observationDefinition } from "@/resources/observationDefinition";
 import { product } from "@/resources/product";
 import { productKnowledge } from "@/resources/productKnowledge";
 import { specimenDefinition } from "@/resources/specimenDefinition";
@@ -31,7 +30,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
   "charge-item-definition": () => <ImportPage spec={chargeItemDefinition} />,
   "product-knowledge": () => <ImportPage spec={productKnowledge} />,
   product: () => <ImportPage spec={product} />,
-  "observation-definition": () => <ObservationDefinitionImport />,
+  "observation-definition": () => <ImportPage spec={observationDefinition} />,
   "activity-definition": () => <ActivityDefinitionImport />,
   valuesets: () => <ValueSetImport />,
   "specimen-definitions": () => <ImportPage spec={specimenDefinition} />,
@@ -44,7 +43,7 @@ const exportPages: Record<ExportTabId, () => ReactNode> = {
   "charge-item-definition": () => <ExportPage spec={chargeItemDefinition} />,
   "product-knowledge": () => <ExportPage spec={productKnowledge} />,
   product: () => <ExportPage spec={product} />,
-  "observation-definition": () => <ObservationDefinitionExport />,
+  "observation-definition": () => <ExportPage spec={observationDefinition} />,
   "activity-definition": () => <ActivityDefinitionExport />,
   "specimen-definitions": () => <ExportPage spec={specimenDefinition} />,
   valuesets: () => <ValueSetExport />,
