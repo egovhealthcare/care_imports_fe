@@ -41,9 +41,11 @@ export default function ImportPage<R, P>({
 }) {
   const [state, setState] = useState<State>({ step: "upload" });
   const [category, setCategory] = useState<ResourceCategoryRead>();
+  const [options, setOptions] = useState<Record<string, string>>({});
   const { availability, files } = useMasterDataAvailability();
   const hasDataset = !!spec.dataset && !!availability[spec.dataset];
-  const ctx = { facilityId, category };
+  const ctx = { facilityId, category, options };
+  const Setup = spec.setup;
   const columns = columnsOf(spec);
 
   const load = async (text: string) => {
@@ -76,6 +78,11 @@ export default function ImportPage<R, P>({
     setState({ step: "importing", rows, done: 0 });
     const outcomes = await upsert(spec, rows, ctx, (done) =>
       setState((s) => (s.step === "importing" ? { ...s, done } : s)),
+    ).catch((error): Outcome[] =>
+      rows.map(() => ({
+        status: "failed",
+        reason: error instanceof Error ? error.message : "Import failed",
+      })),
     );
     setState({ step: "done", rows, outcomes });
   };
@@ -110,6 +117,13 @@ export default function ImportPage<R, P>({
                 .
               </label>
             </div>
+          )}
+          {Setup && (
+            <Setup
+              facilityId={facilityId}
+              options={options}
+              onChange={setOptions}
+            />
           )}
           {hasDataset && (
             <MasterDataFileSelector
@@ -151,11 +165,14 @@ export default function ImportPage<R, P>({
     case "review":
       return (
         <div className="flex flex-col gap-4">
-          {state.notice && (
-            <span className="bg-yellow-50 border border-yellow-200 p-2 rounded text-sm">
-              {state.notice}
+          {[state.notice, spec.reviewNote].filter(Boolean).map((note) => (
+            <span
+              key={note}
+              className="bg-yellow-50 border border-yellow-200 p-2 rounded text-sm"
+            >
+              {note}
             </span>
-          )}
+          ))}
           <ReviewTable<Row["data"]>
             rows={state.rows}
             columns={spec.review.map(({ header, value }) => ({

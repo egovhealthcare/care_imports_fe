@@ -112,10 +112,8 @@ export const location: ResourceSpec<LocationRead, LocationWrite> = {
   ],
 
   keyColumn: "id",
-  hierarchy: {
-    parentColumn: "parent_id",
-    matchKey: (record, parentId) => matchKey(parentId, record.name),
-  },
+  hierarchy: { parentColumn: "parent_id" },
+  matchKey: (record, { parentId }) => matchKey(parentId ?? "", record.name),
   legacy: {
     detect: (headers) => !headers.some((h) => normalize(h) === "id"),
     convert: fromLevelColumns,

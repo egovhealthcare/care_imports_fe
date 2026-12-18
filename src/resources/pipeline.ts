@@ -48,7 +48,11 @@ export function parseInput(
       rowIndex,
       raw,
       errors,
-      data: { record, key: record[spec.keyColumn], payload: data },
+      data: {
+        record,
+        key: spec.rowKey ? spec.rowKey(record) : record[spec.keyColumn],
+        payload: data,
+      },
     };
   };
 
@@ -191,7 +195,7 @@ export async function upsert(
   const depth = new Map<Row, number>();
   const depthOf = (r: Row): number => {
     if (!depth.has(r)) {
-      const parent = byKey.get(parentOf(r));
+      const parent = parentOf(r) ? byKey.get(parentOf(r)) : undefined;
       depth.set(r, parent ? depthOf(parent) + 1 : 0);
     }
     return depth.get(r)!;
@@ -200,6 +204,7 @@ export async function upsert(
   rows.forEach((r, i) => (levels[depthOf(r)] ??= []).push(i));
 
   const ids = new Map<string, string>();
+  const rowIds: string[] = [];
   let done = 0;
   for (const level of levels) {
     const writes: { i: number; request: WriteRequest; found: unknown }[] = [];
@@ -214,16 +219,18 @@ export async function upsert(
         };
         continue;
       }
+      const rowCtx = { ...ctx, parentId };
       const found = existing.get(
-        spec.hierarchy ? spec.hierarchy.matchKey(record, parentId ?? "") : key,
+        spec.matchKey ? spec.matchKey(record, rowCtx) : key,
       );
       if (found) ids.set(key, idOf(found));
-      const request = spec.write({ record, payload }, found, {
-        ...ctx,
-        parentId,
-      });
-      if (request) writes.push({ i, request, found });
-      else outcomes[i] = { status: "skipped" };
+      try {
+        const request = spec.write({ record, payload }, found, rowCtx);
+        if (request) writes.push({ i, request, found });
+        else outcomes[i] = { status: "skipped" };
+      } catch (error) {
+        outcomes[i] = { status: "failed", reason: message(error, "Failed") };
+      }
     }
 
     const results = await runBatchedWrites(
@@ -241,6 +248,7 @@ export async function upsert(
       const id = idOf(result.data);
       if (!id) return;
       ids.set(rows[i].data.key, id);
+      rowIds[i] = id;
       if (!found) {
         spec
           .afterCreate?.(rows[i].data.record, id, ctx)
@@ -263,6 +271,28 @@ export async function upsert(
 
     done += level.length;
     onProgress(done);
+  }
+
+  if (spec.finish) {
+    const created = rows.flatMap((r, i) =>
+      outcomes[i].status === "created"
+        ? [{ i, record: r.data.record, id: rowIds[i] ?? "" }]
+        : [],
+    );
+    let reasons: (string | undefined)[];
+    try {
+      reasons = await spec.finish(created, ctx);
+    } catch (error) {
+      reasons = created.map(() => message(error, "request failed"));
+    }
+    reasons.forEach((reason, k) => {
+      if (reason) {
+        outcomes[created[k].i] = {
+          status: "failed",
+          reason: `Created, but ${reason}`,
+        };
+      }
+    });
   }
   return outcomes;
 }

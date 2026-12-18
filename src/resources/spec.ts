@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type { z } from "zod";
 
 import { validateRow } from "@/internalTypes/common";
@@ -16,6 +17,10 @@ export interface ImportCtx {
   category?: ResourceCategoryRead;
   categorySlugs?: Map<string, string>;
   departmentIds?: Map<string, string>;
+  /** Name/slug → server slug maps built in prepare */
+  lookups?: Record<string, Map<string, string>>;
+  /** Values from the spec's setup section */
+  options?: Record<string, string>;
   /** Server id of the row's parent, for specs with a hierarchy */
   parentId?: string;
 }
@@ -51,12 +56,19 @@ export interface ResourceSpec<R, P> {
   description?: string;
 
   keyColumn: string;
+  /** Row key when one column isn't enough; empty keys skip the duplicate check */
+  rowKey?: (record: CsvRecord) => string;
   /** Rows link to a parent row's keyColumn; parents are written first */
-  hierarchy?: {
-    parentColumn: string;
-    /** Must equal keyOf(read) for the existing item this row updates */
-    matchKey: (record: CsvRecord, parentId: string) => string;
-  };
+  hierarchy?: { parentColumn: string };
+  /** Finds the existing item for a row when the key column alone can't; must equal keyOf(read) */
+  matchKey?: (record: CsvRecord, ctx: ImportCtx) => string;
+  /** Inputs shown above the uploader; their values reach ctx.options */
+  setup?: ComponentType<{
+    facilityId?: string;
+    options: Record<string, string>;
+    onChange: (options: Record<string, string>) => void;
+  }>;
+  reviewNote?: string;
   /** Converts an older CSV layout into this spec's columns */
   legacy?: {
     detect: (headers: string[]) => boolean;
@@ -93,6 +105,11 @@ export interface ResourceSpec<R, P> {
     id: string,
     ctx: ImportCtx,
   ) => WriteRequest[];
+  /** Runs once after all writes with the created items; returns a failure reason per item */
+  finish?: (
+    created: { record: CsvRecord; id: string }[],
+    ctx: ImportCtx,
+  ) => Promise<(string | undefined)[]>;
 }
 
 export const column =
