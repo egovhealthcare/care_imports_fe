@@ -143,7 +143,7 @@ export async function validate(
   rows: Row[],
   spec: AnySpec,
   ctx: ImportCtx,
-): Promise<Row[]> {
+): Promise<{ rows: Row[]; lookups?: ImportCtx["lookups"] }> {
   const extra = new Map<string, string[]>();
   const add = (key: string, reason: string) =>
     extra.set(key, [...(extra.get(key) ?? []), reason]);
@@ -175,17 +175,17 @@ export async function validate(
   }
 
   const valid = rows.filter((r) => r.errors.length === 0).map((r) => r.data);
-  for (const { key, reason } of (await spec.validate?.(valid, ctx)) ?? []) {
-    add(key, reason);
-  }
+  const checked = await spec.validate?.(valid, ctx);
+  for (const { key, reason } of checked?.errors ?? []) add(key, reason);
 
-  return rows.map((row) => {
+  const checkedRows = rows.map((row) => {
     const more = [
       ...(duplicates.has(row) ? [duplicates.get(row)!] : []),
       ...(extra.get(row.data.key) ?? []),
     ];
     return more.length ? { ...row, errors: [...row.errors, ...more] } : row;
   });
+  return { rows: checkedRows, lookups: checked?.lookups };
 }
 
 export async function upsert(

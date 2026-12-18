@@ -5,10 +5,8 @@ import { exportPath, importPath } from "@/components/pages/dataPaths";
 import ExportsLayout, {
   ExportTabId,
 } from "@/components/pages/exports/ExportsLayout";
-import ValueSetExport from "@/components/pages/exports/ValueSetExport";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
 import LinkUsersImport from "@/components/pages/LinkUsersImport";
-import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
 import { activityDefinition } from "@/resources/activityDefinition";
 import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
 import { departments } from "@/resources/departments";
@@ -20,6 +18,7 @@ import { product } from "@/resources/product";
 import { productKnowledge } from "@/resources/productKnowledge";
 import { specimenDefinition } from "@/resources/specimenDefinition";
 import { users } from "@/resources/users";
+import { valueSet } from "@/resources/valueSet";
 
 const importPages: Record<ImportTabId, () => ReactNode> = {
   users: () => <ImportPage spec={users} />,
@@ -31,7 +30,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
   product: () => <ImportPage spec={product} />,
   "observation-definition": () => <ImportPage spec={observationDefinition} />,
   "activity-definition": () => <ImportPage spec={activityDefinition} />,
-  valuesets: () => <ValueSetImport />,
+  valuesets: () => <ImportPage spec={valueSet} />,
   "specimen-definitions": () => <ImportPage spec={specimenDefinition} />,
 };
 
@@ -45,7 +44,7 @@ const exportPages: Record<ExportTabId, () => ReactNode> = {
   "observation-definition": () => <ExportPage spec={observationDefinition} />,
   "activity-definition": () => <ExportPage spec={activityDefinition} />,
   "specimen-definitions": () => <ExportPage spec={specimenDefinition} />,
-  valuesets: () => <ValueSetExport />,
+  valuesets: () => <ExportPage spec={valueSet} />,
 };
 
 const routes = {

@@ -1,7 +1,7 @@
+import type { Page } from "@playwright/test";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import type { Page } from "@playwright/test";
 
 /**
  * Create a temporary CSV file from headers and rows.
@@ -32,14 +32,6 @@ export function createTempCsv(
 export async function uploadCsvFile(page: Page, filePath: string | string[]) {
   // The CsvUploader uses a hidden <input type="file" accept=".csv">
   const fileInput = page.locator('input[type="file"][accept=".csv"]');
-  await fileInput.setInputFiles(filePath);
-}
-
-/**
- * Upload a CSV file to the ValueSet import page (which uses a different input).
- */
-export async function uploadValueSetCsv(page: Page, filePath: string) {
-  const fileInput = page.locator("#valueset-csv-upload");
   await fileInput.setInputFiles(filePath);
 }
 

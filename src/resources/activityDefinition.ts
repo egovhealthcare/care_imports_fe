@@ -273,29 +273,26 @@ export const activityDefinition: ResourceSpec<
       facilityId!,
       rows.map((r) => r.record),
     );
-    return rows.flatMap(({ record, key }) =>
+    const errors = rows.flatMap(({ record, key }) =>
       (Object.keys(REFS) as Ref[]).flatMap((ref) =>
         refValues(record, ref)
           .filter((v) => !lookups[ref].has(normalize(v)))
           .map((v) => ({ key, reason: `${LABELS[ref]} not found: ${v}` })),
       ),
     );
+    return { errors, lookups };
   },
-  prepare: async (rows, { facilityId, category }) => {
-    const records = rows.map((r) => r.record);
-    const [lookups, categorySlugs] = await Promise.all([
-      loadRefs(facilityId!, records),
-      category
-        ? undefined
-        : upsertResourceCategories({
+  prepare: async (rows, { facilityId, category }) =>
+    category
+      ? {}
+      : {
+          categorySlugs: await upsertResourceCategories({
             facilityId: facilityId!,
-            categories: records.map((r) => r.category_name),
+            categories: rows.map((r) => r.record.category_name),
             resourceType: ResourceCategoryResourceType.activity_definition,
             slugPrefix: "ad",
           }),
-    ]);
-    return { lookups, categorySlugs };
-  },
+        },
 
   listRequest: ({ facilityId }) => ({
     route: activityDefinitionApi.listActivityDefinition,

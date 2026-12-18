@@ -208,8 +208,8 @@ export const specimenDefinition: ResourceSpec<
     zodParse(PayloadSchema, toPayload(r)) as ReturnType<
       ResourceSpec<SpecimenDefinitionRead, SpecimenDefinitionCreate>["parse"]
     >,
-  validate: (rows) =>
-    validateCodes(rows, (p) => [
+  validate: async (rows) => ({
+    errors: await validateCodes(rows, (p) => [
       ["Type collected", p.type_collected],
       ["Collection", p.collection?.code],
       ["Retention unit", p.type_tested?.retention_time?.unit],
@@ -220,6 +220,7 @@ export const specimenDefinition: ResourceSpec<
       ],
       ["Container cap", p.type_tested?.container?.cap],
     ]),
+  }),
 
   listRequest: ({ facilityId }) => ({
     route: specimenDefinitionApi.listSpecimenDefinitions,

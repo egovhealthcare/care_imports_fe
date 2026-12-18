@@ -24,12 +24,22 @@ import {
   type Outcome,
   type Row,
 } from "./pipeline";
-import { columnsOf, type InputFile, type ResourceSpec } from "./spec";
+import {
+  columnsOf,
+  type ImportCtx,
+  type InputFile,
+  type ResourceSpec,
+} from "./spec";
 
 type State =
   | { step: "upload"; error?: string }
   | { step: "validating"; count: number }
-  | { step: "review"; rows: Row[]; notice?: string }
+  | {
+      step: "review";
+      rows: Row[];
+      notice?: string;
+      lookups?: ImportCtx["lookups"];
+    }
   | { step: "importing"; rows: Row[]; done: number }
   | { step: "done"; rows: Row[]; outcomes: Outcome[] };
 
@@ -57,11 +67,12 @@ export default function ImportPage<R, P>({
     }
     setState({ step: "validating", count: read.rows.length });
     try {
-      setState({
-        step: "review",
-        rows: await validate(parseRows(read.rows, spec, ctx), spec, ctx),
-        notice: read.notice,
-      });
+      const checked = await validate(
+        parseRows(read.rows, spec, ctx),
+        spec,
+        ctx,
+      );
+      setState({ step: "review", ...checked, notice: read.notice });
     } catch (error) {
       setState({
         step: "upload",
@@ -76,8 +87,9 @@ export default function ImportPage<R, P>({
       (r) => r.errors.length === 0 && selected.has(r.rowIndex),
     );
     if (rows.length === 0) return;
+    const lookups = state.lookups;
     setState({ step: "importing", rows, done: 0 });
-    const outcomes = await upsert(spec, rows, ctx, (done) =>
+    const outcomes = await upsert(spec, rows, { ...ctx, lookups }, (done) =>
       setState((s) => (s.step === "importing" ? { ...s, done } : s)),
     ).catch((error): Outcome[] =>
       rows.map(() => ({

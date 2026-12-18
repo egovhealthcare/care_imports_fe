@@ -110,10 +110,14 @@ export interface ResourceSpec<R, P> {
     ctx: ImportCtx,
     groups?: Record<string, CsvRecord[]>,
   ) => ParseResult<P>;
+  /** Cross-row and server checks before review; lookups found here reach the writes */
   validate?: (
     rows: ImportRow<P>[],
     ctx: ImportCtx,
-  ) => Promise<{ key: string; reason: string }[]>;
+  ) => Promise<{
+    errors: { key: string; reason: string }[];
+    lookups?: ImportCtx["lookups"];
+  }>;
   /** Runs once before writing; its result is merged into ctx */
   prepare?: (
     rows: ImportRow<P>[],
