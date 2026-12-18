@@ -2,6 +2,18 @@ import ExportCard from "@/components/shared/ExportCard";
 
 import { columnsOf, type ResourceSpec } from "./spec";
 
+async function mapInChunks<T, U>(
+  items: T[],
+  size: number,
+  fn: (item: T) => Promise<U>,
+): Promise<U[]> {
+  const out: U[] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  }
+  return out;
+}
+
 export default function ExportPage<R, P>({
   spec,
   facilityId,
@@ -25,8 +37,11 @@ export default function ExportPage<R, P>({
       route={route}
       pathParams={pathParams}
       queryParams={queryParams}
-      toFiles={(items) =>
-        (
+      toFiles={async (listed) => {
+        const items = spec.detail
+          ? await mapInChunks(listed, 5, (i) => spec.detail!(i, { facilityId }))
+          : listed;
+        return (
           spec.exportFiles?.(items) ?? [
             {
               name: spec.fileName,
@@ -40,8 +55,8 @@ export default function ExportPage<R, P>({
             filename: `${f.name}_export_${facilityId ?? "instance"}.csv`,
             headers: [...f.headers],
             rows: f.rows.map((r) => f.headers.map((c) => r[c] ?? "")),
-          }))
-      }
+          }));
+      }}
     />
   );
 }

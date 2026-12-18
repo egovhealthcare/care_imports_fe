@@ -1,9 +1,7 @@
 import { Redirect } from "raviger";
 import type { ReactNode } from "react";
 
-import ActivityDefinitionImport from "@/components/pages/ActivityDefinition/ActivityDefinitionImport";
 import { exportPath, importPath } from "@/components/pages/dataPaths";
-import ActivityDefinitionExport from "@/components/pages/exports/ActivityDefinitionExport";
 import ExportsLayout, {
   ExportTabId,
 } from "@/components/pages/exports/ExportsLayout";
@@ -11,6 +9,7 @@ import ValueSetExport from "@/components/pages/exports/ValueSetExport";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
 import LinkUsersImport from "@/components/pages/LinkUsersImport";
 import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
+import { activityDefinition } from "@/resources/activityDefinition";
 import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
 import { departments } from "@/resources/departments";
 import ExportPage from "@/resources/ExportPage";
@@ -31,7 +30,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
   "product-knowledge": () => <ImportPage spec={productKnowledge} />,
   product: () => <ImportPage spec={product} />,
   "observation-definition": () => <ImportPage spec={observationDefinition} />,
-  "activity-definition": () => <ActivityDefinitionImport />,
+  "activity-definition": () => <ImportPage spec={activityDefinition} />,
   valuesets: () => <ValueSetImport />,
   "specimen-definitions": () => <ImportPage spec={specimenDefinition} />,
 };
@@ -44,7 +43,7 @@ const exportPages: Record<ExportTabId, () => ReactNode> = {
   "product-knowledge": () => <ExportPage spec={productKnowledge} />,
   product: () => <ExportPage spec={product} />,
   "observation-definition": () => <ExportPage spec={observationDefinition} />,
-  "activity-definition": () => <ActivityDefinitionExport />,
+  "activity-definition": () => <ExportPage spec={activityDefinition} />,
   "specimen-definitions": () => <ExportPage spec={specimenDefinition} />,
   valuesets: () => <ValueSetExport />,
 };

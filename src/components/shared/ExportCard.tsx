@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Download, Loader2 } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { request } from "@/apis/request";
 import type { QueryParams } from "@/apis/types";
@@ -33,11 +33,13 @@ interface ExportCardProps<T> {
   /** Additional query parameters beyond limit/offset */
   queryParams?: QueryParams;
   /** The CSV files to download for the fetched items */
-  toFiles: (items: T[]) => {
-    filename: string;
-    headers: string[];
-    rows: string[][];
-  }[];
+  toFiles: (items: T[]) => Promise<
+    {
+      filename: string;
+      headers: string[];
+      rows: string[][];
+    }[]
+  >;
   /** Optional: transform results from the API before mapping (e.g. unwrap nested objects) */
   transformResults?: (results: T[]) => T[];
   /** Whether the component should fetch (e.g. wait for facilityId) */
@@ -104,9 +106,19 @@ export default function ExportCard<T>({
   const progressPercent =
     totalCount > 0 ? Math.round((fetchedCount / totalCount) * 100) : 0;
 
-  const handleDownload = () => {
-    for (const { filename, headers, rows } of toFiles(allResults)) {
-      downloadCsv(filename, toCsvString(headers, rows));
+  const [preparing, setPreparing] = useState(false);
+  const [downloadError, setDownloadError] = useState<string>();
+  const handleDownload = async () => {
+    setPreparing(true);
+    setDownloadError(undefined);
+    try {
+      for (const { filename, headers, rows } of await toFiles(allResults)) {
+        downloadCsv(filename, toCsvString(headers, rows));
+      }
+    } catch (e) {
+      setDownloadError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPreparing(false);
     }
   };
 
@@ -148,6 +160,11 @@ export default function ExportCard<T>({
           )}
 
           {/* Error state */}
+          {downloadError && (
+            <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {downloadError}
+            </div>
+          )}
           {isError && (
             <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
               {error instanceof Error
@@ -159,10 +176,14 @@ export default function ExportCard<T>({
           {/* Download button */}
           <Button
             onClick={handleDownload}
-            disabled={!isFullyLoaded || totalCount === 0}
+            disabled={!isFullyLoaded || totalCount === 0 || preparing}
             className="gap-2"
           >
-            <Download className="h-4 w-4" />
+            {preparing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
             Download CSV
           </Button>
         </CardContent>

@@ -125,6 +125,8 @@ export interface ResourceSpec<R, P> {
     pathParams?: Record<string, string>;
     queryParams?: Record<string, string | number | boolean>;
   };
+  /** Fetches the full item for export when the list leaves fields out */
+  detail?: (read: R, ctx: ImportCtx) => Promise<R>;
   keyOf: (read: R) => string;
   toRecord: (read: R) => CsvRecord;
   write: (
