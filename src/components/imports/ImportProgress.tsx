@@ -9,10 +9,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import type { ImportProgress as ImportProgressData } from "@/hooks/useImportMutation";
 import type { ImportResults } from "@/internalTypes/common";
 import { CheckCircle2, Download, XCircle } from "lucide-react";
 import { useCallback } from "react";
+
+interface ImportProgressData {
+  total: number;
+  processed: number;
+  percentComplete: number;
+}
 
 export interface ImportProgressProps {
   /** Resource name for display */
