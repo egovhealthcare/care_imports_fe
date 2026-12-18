@@ -1,14 +1,16 @@
-import { test, expect } from "@playwright/test";
-import { goToImport } from "./helpers/navigation";
-import { createTempCsv, uploadCsvFile, cleanupTempFile } from "./helpers/csv";
+import { expect, test } from "@playwright/test";
+import { fetchApiResults, getApiBaseUrl, getAuthHeaders } from "./helpers/api";
+import { cleanupTempFile, createTempCsv, uploadCsvFile } from "./helpers/csv";
 import {
-  downloadSampleCsv,
-  expectReviewTable,
   clickImportButton,
+  downloadSampleCsv,
   expectImportSuccess,
-  expectValidationError,
+  expectReviewTable,
   expectUploadError,
+  expectValidationError,
 } from "./helpers/import-flow";
+import { goToImport } from "./helpers/navigation";
+import { getFacility } from "./utils/facility";
 
 test.use({ storageState: "tests/.auth/user.json" });
 
@@ -76,6 +78,9 @@ test.describe("Location Import", () => {
     try {
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { validCount: 4 }); // 1 building + 1 ward + 2 beds
+      await expect(
+        page.getByText(/old column-per-level layout/i),
+      ).toBeVisible();
       await clickImportButton(page);
       await expectImportSuccess(page);
     } finally {
@@ -163,6 +168,61 @@ test.describe("Location Import", () => {
     try {
       await uploadCsvFile(page, csvPath);
       await expectUploadError(page, /csv format invalid/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should import id/parent_id rows with departments, then update them", async ({
+    page,
+    request,
+  }) => {
+    const suffix = Date.now();
+    const facility = getFacility();
+    const department = `LocDept_${suffix}`;
+    const created = await request.post(
+      `${getApiBaseUrl()}/api/v1/facility/${facility.id}/organizations/`,
+      {
+        headers: getAuthHeaders(),
+        data: { name: department, org_type: "team", facility: facility.id },
+      },
+    );
+    expect(created.ok()).toBeTruthy();
+    const departmentId = (await created.json()).id;
+
+    const csvPath = createTempCsv(
+      ["id", "name", "type", "parent_id", "departments"],
+      [
+        ["b", `Block_${suffix}`, "building", "", department],
+        ["w", `Ward_${suffix}`, "ward", "b", ""],
+        ["bed", `Bed_${suffix}`, "bed", "w", ""],
+      ],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 3, totalCount: 3 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+      await expect(page.getByText("3 created")).toBeVisible();
+
+      const [block] = await fetchApiResults<{ id: string }>(
+        request,
+        "location/",
+        { facilityId: facility.id, params: { name: `Block_${suffix}` } },
+      );
+      const orgs = await fetchApiResults<{ id: string }>(
+        request,
+        `location/${block.id}/organizations`,
+        { facilityId: facility.id },
+      );
+      expect(orgs.map((o) => o.id)).toContain(departmentId);
+
+      await goToImport(page, "locations");
+      await uploadCsvFile(page, csvPath);
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+      await expect(page.getByText("3 updated")).toBeVisible();
     } finally {
       cleanupTempFile(csvPath);
     }

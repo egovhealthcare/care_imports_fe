@@ -7,13 +7,11 @@ import ActivityDefinitionExport from "@/components/pages/exports/ActivityDefinit
 import ExportsLayout, {
   ExportTabId,
 } from "@/components/pages/exports/ExportsLayout";
-import LocationExport from "@/components/pages/exports/LocationExport";
 import ObservationDefinitionExport from "@/components/pages/exports/ObservationDefinitionExport";
 import ProductExport from "@/components/pages/exports/ProductExport";
 import ValueSetExport from "@/components/pages/exports/ValueSetExport";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
 import LinkUsersImport from "@/components/pages/LinkUsersImport";
-import LocationImport from "@/components/pages/Location/LocationImport";
 import ObservationDefinitionImport from "@/components/pages/ObservationDefinition/ObservationDefinitionImport";
 import ProductImport from "@/components/pages/Product/ProductImport";
 import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
@@ -21,6 +19,7 @@ import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
 import { departments } from "@/resources/departments";
 import ExportPage from "@/resources/ExportPage";
 import ImportPage from "@/resources/ImportPage";
+import { location } from "@/resources/location";
 import { productKnowledge } from "@/resources/productKnowledge";
 import { specimenDefinition } from "@/resources/specimenDefinition";
 import { users } from "@/resources/users";
@@ -29,7 +28,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
   users: () => <ImportPage spec={users} />,
   departments: () => <ImportPage spec={departments} />,
   "link-users": () => <LinkUsersImport />,
-  locations: () => <LocationImport />,
+  locations: () => <ImportPage spec={location} />,
   "charge-item-definition": () => <ImportPage spec={chargeItemDefinition} />,
   "product-knowledge": () => <ImportPage spec={productKnowledge} />,
   product: () => <ProductImport />,
@@ -42,7 +41,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
 const exportPages: Record<ExportTabId, () => ReactNode> = {
   users: () => <ExportPage spec={users} />,
   departments: () => <ExportPage spec={departments} />,
-  locations: () => <LocationExport />,
+  locations: () => <ExportPage spec={location} />,
   "charge-item-definition": () => <ExportPage spec={chargeItemDefinition} />,
   "product-knowledge": () => <ExportPage spec={productKnowledge} />,
   product: () => <ProductExport />,
