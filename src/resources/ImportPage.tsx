@@ -15,7 +15,8 @@ import {
 import { downloadCsv } from "@/Utils/export";
 
 import {
-  parseInput,
+  parseRows,
+  readRecords,
   resultsCsv,
   summarize,
   upsert,
@@ -23,7 +24,7 @@ import {
   type Outcome,
   type Row,
 } from "./pipeline";
-import { columnsOf, type ResourceSpec } from "./spec";
+import { columnsOf, type InputFile, type ResourceSpec } from "./spec";
 
 type State =
   | { step: "upload"; error?: string }
@@ -48,18 +49,18 @@ export default function ImportPage<R, P>({
   const Setup = spec.setup;
   const columns = columnsOf(spec);
 
-  const load = async (text: string) => {
-    const parsed = parseInput(text, spec, ctx);
-    if ("error" in parsed) {
-      setState({ step: "upload", error: parsed.error });
+  const load = async (files: InputFile[]) => {
+    const read = readRecords(files, spec);
+    if ("error" in read) {
+      setState({ step: "upload", error: read.error });
       return;
     }
-    setState({ step: "validating", count: parsed.rows.length });
+    setState({ step: "validating", count: read.rows.length });
     try {
       setState({
         step: "review",
-        rows: await validate(parsed.rows, spec, ctx),
-        notice: parsed.notice,
+        rows: await validate(parseRows(read.rows, spec, ctx), spec, ctx),
+        notice: read.notice,
       });
     } catch (error) {
       setState({
@@ -125,23 +126,54 @@ export default function ImportPage<R, P>({
               onChange={setOptions}
             />
           )}
-          {hasDataset && (
-            <MasterDataFileSelector
-              title={spec.plural}
-              files={files[spec.dataset!] ?? []}
-              onFileSelected={load}
-            />
-          )}
+          {hasDataset &&
+            (spec.combine ? (
+              <MasterDataFileSelector
+                title={spec.plural}
+                files={files[spec.dataset!] ?? []}
+                selectCount={2}
+                onFilesSelected={(selected) =>
+                  load(
+                    selected.map((f) => ({
+                      name: f.fileName,
+                      text: f.csvText,
+                    })),
+                  )
+                }
+              />
+            ) : (
+              <MasterDataFileSelector
+                title={spec.plural}
+                files={files[spec.dataset!] ?? []}
+                onFileSelected={(text, name) => load([{ name, text }])}
+              />
+            ))}
           <CsvUploader
             title={`Import ${spec.plural} from CSV`}
             description={spec.description}
-            onFileSelect={(file) => file.text().then(load)}
+            multiple={!!spec.combine}
+            onFilesSelect={(selected) =>
+              Promise.all(
+                selected.map(async (f) => ({
+                  name: f.name,
+                  text: await f.text(),
+                })),
+              ).then(load)
+            }
             error={state.error}
-            sampleCsv={{
-              headers: columns,
-              rows: spec.sample.map((r) => columns.map((c) => r[c] ?? "")),
-            }}
-            sampleFilename={`sample_${spec.name.toLowerCase()}_import.csv`}
+            samples={(
+              spec.samples ?? [
+                {
+                  name: `sample_${spec.name.toLowerCase()}_import.csv`,
+                  headers: columns,
+                  rows: spec.sample,
+                },
+              ]
+            ).map((f) => ({
+              filename: f.name,
+              headers: [...f.headers],
+              rows: f.rows.map((r) => f.headers.map((c) => r[c] ?? "")),
+            }))}
             hints={[
               `Required: ${spec.required.join(", ")}`,
               "Existing items with the same key are updated",

@@ -290,10 +290,16 @@ export function ImportFlow<
         <CsvUploader
           title={`Import ${config.resourceNamePlural ?? config.resourceName + "s"} from CSV`}
           description={config.description}
-          onFileSelect={handleFileSelect}
+          onFilesSelect={([file]) => handleFileSelect(file)}
           error={uploadError}
-          sampleCsv={config.sampleCsv}
-          sampleFilename={`sample_${config.resourceName.toLowerCase()}_import.csv`}
+          samples={
+            config.sampleCsv && [
+              {
+                filename: `sample_${config.resourceName.toLowerCase()}_import.csv`,
+                ...config.sampleCsv,
+              },
+            ]
+          }
           hints={config.uploadHints}
           disabled={disableUpload}
           disabledMessage={disabledMessage}

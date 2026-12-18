@@ -25,6 +25,29 @@ export interface ImportCtx {
   parentId?: string;
 }
 
+export interface InputFile {
+  name: string;
+  text: string;
+}
+
+export interface InputRow {
+  record: CsvRecord;
+  rowIndex: number;
+  raw: string[];
+  /** Extra rows that belong to this record, e.g. from a second file */
+  groups?: Record<string, CsvRecord[]>;
+}
+
+export type ReadResult =
+  | { error: string }
+  | { rows: InputRow[]; notice?: string };
+
+export interface CsvFile {
+  name: string;
+  headers: readonly string[];
+  rows: CsvRecord[];
+}
+
 export interface ParseResult<P> {
   data?: P;
   errors: string[];
@@ -76,7 +99,17 @@ export interface ResourceSpec<R, P> {
     note: string;
   };
   exportNote?: string;
-  parse: (record: CsvRecord, ctx: ImportCtx) => ParseResult<P>;
+  /** Replaces the one-file reader, for resources spread over several files */
+  combine?: (files: InputFile[]) => ReadResult;
+  /** Sample files when there is more than one; spec.sample is used otherwise */
+  samples?: CsvFile[];
+  /** Export files when one row per item doesn't fit */
+  exportFiles?: (items: R[]) => CsvFile[];
+  parse: (
+    record: CsvRecord,
+    ctx: ImportCtx,
+    groups?: Record<string, CsvRecord[]>,
+  ) => ParseResult<P>;
   validate?: (
     rows: ImportRow<P>[],
     ctx: ImportCtx,

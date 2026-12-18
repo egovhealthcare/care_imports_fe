@@ -18,6 +18,9 @@ import {
   type CsvRecord,
   type ImportCtx,
   type ImportRow,
+  type InputFile,
+  type InputRow,
+  type ReadResult,
   type ResourceSpec,
 } from "./spec";
 
@@ -34,16 +37,71 @@ export type Outcome =
 const message = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
-export function parseInput(
-  text: string,
-  spec: AnySpec,
-  ctx: ImportCtx,
-): { error: string } | { rows: Row[]; notice?: string } {
-  const { headers, rows } = parseCsvText(text);
+/** Rows as records keyed by `columns`; fails when a required column is missing. */
+export function recordsFrom(
+  headers: string[],
+  rows: string[][],
+  required: readonly string[],
+  columns: readonly string[],
+): { error: string } | { records: CsvRecord[] } {
+  const index = new Map(headers.map((h, i) => [normalizeHeader(h), i]));
+  const missing = required.filter((c) => !index.has(normalizeHeader(c)));
+  if (missing.length > 0) {
+    return { error: `Missing required headers: ${missing.join(", ")}` };
+  }
+  return {
+    records: rows.map((cells) =>
+      Object.fromEntries(
+        columns.map((c) => {
+          const at = index.get(normalizeHeader(c));
+          return [c, at === undefined ? "" : (cells[at] ?? "").trim()];
+        }),
+      ),
+    ),
+  };
+}
+
+export function readRecords(files: InputFile[], spec: AnySpec): ReadResult {
+  if (spec.combine) return spec.combine(files);
+  if (files.length !== 1) return { error: "Upload one CSV file" };
+
+  const { headers, rows } = parseCsvText(files[0].text);
   if (headers.length === 0) return { error: "CSV is empty or missing headers" };
 
-  const toRow = (record: CsvRecord, rowIndex: number, raw: string[]): Row => {
-    const { data, errors } = spec.parse(record, ctx);
+  if (spec.legacy?.detect(headers)) {
+    try {
+      const records = spec.legacy.convert(headers, rows);
+      return {
+        rows: records.map((record, i) => ({
+          record,
+          rowIndex: i + 2,
+          raw: Object.values(record),
+        })),
+        notice: spec.legacy.note,
+      };
+    } catch (error) {
+      return { error: message(error, "Couldn't read this CSV") };
+    }
+  }
+
+  const read = recordsFrom(headers, rows, spec.required, columnsOf(spec));
+  if ("error" in read) return read;
+  return {
+    rows: read.records.map((record, i) => ({
+      record,
+      rowIndex: i + 2, // 1-indexed, after the header row
+      raw: rows[i],
+    })),
+  };
+}
+
+export function parseRows(
+  input: InputRow[],
+  spec: AnySpec,
+  ctx: ImportCtx,
+): Row[] {
+  return input.map(({ record, rowIndex, raw, groups }) => {
+    const { data, errors } = spec.parse(record, ctx, groups);
     return {
       rowIndex,
       raw,
@@ -54,41 +112,7 @@ export function parseInput(
         payload: data,
       },
     };
-  };
-
-  if (spec.legacy?.detect(headers)) {
-    try {
-      const records = spec.legacy.convert(headers, rows);
-      return {
-        rows: records.map((r, i) => toRow(r, i + 2, Object.values(r))),
-        notice: spec.legacy.note,
-      };
-    } catch (error) {
-      return { error: message(error, "Couldn't read this CSV") };
-    }
-  }
-
-  const index = new Map(headers.map((h, i) => [normalizeHeader(h), i]));
-  const missing = spec.required.filter((c) => !index.has(normalizeHeader(c)));
-  if (missing.length > 0) {
-    return { error: `Missing required headers: ${missing.join(", ")}` };
-  }
-
-  const columns = columnsOf(spec);
-  return {
-    rows: rows.map((cells, i) =>
-      toRow(
-        Object.fromEntries(
-          columns.map((c) => {
-            const at = index.get(normalizeHeader(c));
-            return [c, at === undefined ? "" : (cells[at] ?? "").trim()];
-          }),
-        ),
-        i + 2, // 1-indexed, after the header row
-        cells,
-      ),
-    ),
-  };
+  });
 }
 
 function hierarchyErrors(rows: Row[], parentColumn: string) {

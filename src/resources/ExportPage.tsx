@@ -25,12 +25,23 @@ export default function ExportPage<R, P>({
       route={route}
       pathParams={pathParams}
       queryParams={queryParams}
-      csvHeaders={columns}
-      mapRow={(item) => {
-        const record = spec.toRecord(item);
-        return columns.map((c) => record[c] ?? "");
-      }}
-      filename={`${spec.fileName}_export_${facilityId ?? "instance"}.csv`}
+      toFiles={(items) =>
+        (
+          spec.exportFiles?.(items) ?? [
+            {
+              name: spec.fileName,
+              headers: columns,
+              rows: items.map(spec.toRecord),
+            },
+          ]
+        )
+          .filter((f, i) => i === 0 || f.rows.length > 0)
+          .map((f) => ({
+            filename: `${f.name}_export_${facilityId ?? "instance"}.csv`,
+            headers: [...f.headers],
+            rows: f.rows.map((r) => f.headers.map((c) => r[c] ?? "")),
+          }))
+      }
     />
   );
 }

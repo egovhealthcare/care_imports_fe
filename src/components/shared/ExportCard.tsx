@@ -32,12 +32,12 @@ interface ExportCardProps<T> {
   pathParams?: Record<string, string>;
   /** Additional query parameters beyond limit/offset */
   queryParams?: QueryParams;
-  /** CSV column headers */
-  csvHeaders: string[];
-  /** Map a single API result row to CSV column values */
-  mapRow: (item: T) => string[];
-  /** Filename for the downloaded CSV */
-  filename: string;
+  /** The CSV files to download for the fetched items */
+  toFiles: (items: T[]) => {
+    filename: string;
+    headers: string[];
+    rows: string[][];
+  }[];
   /** Optional: transform results from the API before mapping (e.g. unwrap nested objects) */
   transformResults?: (results: T[]) => T[];
   /** Whether the component should fetch (e.g. wait for facilityId) */
@@ -51,9 +51,7 @@ export default function ExportCard<T>({
   route,
   pathParams,
   queryParams: extraQueryParams,
-  csvHeaders,
-  mapRow,
-  filename,
+  toFiles,
   transformResults,
   enabled = true,
 }: ExportCardProps<T>) {
@@ -107,9 +105,9 @@ export default function ExportCard<T>({
     totalCount > 0 ? Math.round((fetchedCount / totalCount) * 100) : 0;
 
   const handleDownload = () => {
-    const rows = allResults.map(mapRow);
-    const csvText = toCsvString(csvHeaders, rows);
-    downloadCsv(filename, csvText);
+    for (const { filename, headers, rows } of toFiles(allResults)) {
+      downloadCsv(filename, toCsvString(headers, rows));
+    }
   };
 
   return (
