@@ -2,11 +2,9 @@ import { Redirect } from "raviger";
 import type { ReactNode } from "react";
 
 import ActivityDefinitionImport from "@/components/pages/ActivityDefinition/ActivityDefinitionImport";
-import ChargeItemDefinitionImport from "@/components/pages/ChargeItemDefinition/ChargeItemDefinitionImport";
 import { exportPath, importPath } from "@/components/pages/dataPaths";
 import DepartmentImport from "@/components/pages/Departments/DepartmentImport";
 import ActivityDefinitionExport from "@/components/pages/exports/ActivityDefinitionExport";
-import ChargeItemDefinitionExport from "@/components/pages/exports/ChargeItemDefinitionExport";
 import DepartmentExport from "@/components/pages/exports/DepartmentExport";
 import ExportsLayout, {
   ExportTabId,
@@ -23,6 +21,7 @@ import ObservationDefinitionImport from "@/components/pages/ObservationDefinitio
 import ProductImport from "@/components/pages/Product/ProductImport";
 import UsersImportPage from "@/components/pages/Users/UsersImport";
 import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
+import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
 import ExportPage from "@/resources/ExportPage";
 import ImportPage from "@/resources/ImportPage";
 import { productKnowledge } from "@/resources/productKnowledge";
@@ -33,7 +32,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
   departments: () => <DepartmentImport />,
   "link-users": () => <LinkUsersImport />,
   locations: () => <LocationImport />,
-  "charge-item-definition": () => <ChargeItemDefinitionImport />,
+  "charge-item-definition": () => <ImportPage spec={chargeItemDefinition} />,
   "product-knowledge": () => <ImportPage spec={productKnowledge} />,
   product: () => <ProductImport />,
   "observation-definition": () => <ObservationDefinitionImport />,
@@ -46,7 +45,7 @@ const exportPages: Record<ExportTabId, () => ReactNode> = {
   users: () => <UsersExport />,
   departments: () => <DepartmentExport />,
   locations: () => <LocationExport />,
-  "charge-item-definition": () => <ChargeItemDefinitionExport />,
+  "charge-item-definition": () => <ExportPage spec={chargeItemDefinition} />,
   "product-knowledge": () => <ExportPage spec={productKnowledge} />,
   product: () => <ProductExport />,
   "observation-definition": () => <ObservationDefinitionExport />,
