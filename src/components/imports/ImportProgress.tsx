@@ -97,7 +97,8 @@ export function ImportProgress({
   // Import complete
   if (results) {
     const hasFailures = results.failures.length > 0;
-    const allFailed = results.created === 0 && results.updated === 0;
+    const allFailed =
+      results.failed > 0 && results.failed === results.processed;
     const allSucceeded = results.failures.length === 0;
 
     return (

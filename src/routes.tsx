@@ -12,23 +12,22 @@ import ExportsLayout, {
 import LocationExport from "@/components/pages/exports/LocationExport";
 import ObservationDefinitionExport from "@/components/pages/exports/ObservationDefinitionExport";
 import ProductExport from "@/components/pages/exports/ProductExport";
-import UsersExport from "@/components/pages/exports/UsersExport";
 import ValueSetExport from "@/components/pages/exports/ValueSetExport";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
 import LinkUsersImport from "@/components/pages/LinkUsersImport";
 import LocationImport from "@/components/pages/Location/LocationImport";
 import ObservationDefinitionImport from "@/components/pages/ObservationDefinition/ObservationDefinitionImport";
 import ProductImport from "@/components/pages/Product/ProductImport";
-import UsersImportPage from "@/components/pages/Users/UsersImport";
 import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
 import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
 import ExportPage from "@/resources/ExportPage";
 import ImportPage from "@/resources/ImportPage";
 import { productKnowledge } from "@/resources/productKnowledge";
 import { specimenDefinition } from "@/resources/specimenDefinition";
+import { users } from "@/resources/users";
 
 const importPages: Record<ImportTabId, () => ReactNode> = {
-  users: () => <UsersImportPage />,
+  users: () => <ImportPage spec={users} />,
   departments: () => <DepartmentImport />,
   "link-users": () => <LinkUsersImport />,
   locations: () => <LocationImport />,
@@ -42,7 +41,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
 };
 
 const exportPages: Record<ExportTabId, () => ReactNode> = {
-  users: () => <UsersExport />,
+  users: () => <ExportPage spec={users} />,
   departments: () => <DepartmentExport />,
   locations: () => <LocationExport />,
   "charge-item-definition": () => <ExportPage spec={chargeItemDefinition} />,

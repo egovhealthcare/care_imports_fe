@@ -27,7 +27,7 @@ type AnySpec = ResourceSpec<any, any>;
 export type Row = ProcessedRow<ImportRow<any>>;
 
 export type Outcome =
-  | { status: "created" | "updated" }
+  | { status: "created" | "updated" | "skipped" }
   | { status: "failed"; reason: string };
 
 const message = (error: unknown, fallback: string) =>
@@ -130,29 +130,32 @@ export async function upsert(
     return rows.map(() => ({ status: "failed", reason }));
   }
 
-  const outcomes: Outcome[] = [];
-  for (let i = 0; i < rows.length; i += BATCH_LIMIT) {
-    const chunk = rows.slice(i, i + BATCH_LIMIT);
+  const outcomes: Outcome[] = new Array(rows.length);
+  const writes = rows.flatMap((r, i) => {
+    const request = spec.write(
+      { record: r.data.record, payload: r.data.payload },
+      existing.get(r.data.key),
+      ctx,
+    );
+    if (request) return [{ i, request }];
+    outcomes[i] = { status: "skipped" };
+    return [];
+  });
+  onProgress(rows.length - writes.length);
+
+  for (let start = 0; start < writes.length; start += BATCH_LIMIT) {
+    const chunk = writes.slice(start, start + BATCH_LIMIT);
     const results = await runBatchedWrites(
-      chunk.map((r) =>
-        spec.write(
-          { record: r.data.record, payload: r.data.payload },
-          existing.get(r.data.key),
-          ctx,
-        ),
-      ),
+      chunk.map((w) => w.request),
       sendBatch,
     );
-    results.forEach((result, k) =>
-      outcomes.push(
-        result.ok
-          ? {
-              status: existing.has(chunk[k].data.key) ? "updated" : "created",
-            }
-          : { status: "failed", reason: result.reason },
-      ),
-    );
-    onProgress(outcomes.length);
+    results.forEach((result, k) => {
+      const { i } = chunk[k];
+      outcomes[i] = result.ok
+        ? { status: existing.has(rows[i].data.key) ? "updated" : "created" }
+        : { status: "failed", reason: result.reason };
+    });
+    onProgress(rows.length - writes.length + start + chunk.length);
   }
   return outcomes;
 }

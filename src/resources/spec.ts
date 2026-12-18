@@ -70,7 +70,7 @@ export interface ResourceSpec<R, P> {
     row: { record: CsvRecord; payload: P },
     existing: R | undefined,
     ctx: ImportCtx,
-  ) => WriteRequest;
+  ) => WriteRequest | undefined; // undefined skips the row
 }
 
 export const column =
