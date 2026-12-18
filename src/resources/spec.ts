@@ -2,12 +2,19 @@ import type { z } from "zod";
 
 import { validateRow } from "@/internalTypes/common";
 import type { Code } from "@/types/base/code/code";
+import type {
+  ResourceCategoryRead,
+  ResourceCategoryResourceType,
+} from "@/types/base/resourceCategory/resourceCategory";
 import type { WriteRequest } from "@/Utils/runBatchedWrites";
 
 export type CsvRecord = Record<string, string>;
 
 export interface ImportCtx {
   facilityId?: string;
+  /** Picked in the category picker; overrides the file's category */
+  category?: ResourceCategoryRead;
+  categorySlugs?: Map<string, string>;
 }
 
 export interface ParseResult<P> {
@@ -27,19 +34,30 @@ export interface ResourceSpec<R, P> {
   fileName: string;
   /** Key in the dataset repo's index.json, when it can hold a dataset */
   dataset?: string;
+  /** Without a facility, items are created at instance level */
+  instanceLevel?: boolean;
+  categoryPicker?: ResourceCategoryResourceType;
 
   required: readonly string[];
   optional: readonly string[];
-  review: { header: string; column: string }[];
+  review: {
+    header: string;
+    value: (row: ImportRow<P>, ctx: ImportCtx) => string;
+  }[];
   sample: CsvRecord[];
   description?: string;
 
-  key: (record: CsvRecord) => string;
-  parse: (record: CsvRecord) => ParseResult<P>;
+  keyColumn: string;
+  parse: (record: CsvRecord, ctx: ImportCtx) => ParseResult<P>;
   validate?: (
     rows: ImportRow<P>[],
     ctx: ImportCtx,
   ) => Promise<{ key: string; reason: string }[]>;
+  /** Runs once before writing; its result is merged into ctx */
+  prepare?: (
+    rows: ImportRow<P>[],
+    ctx: ImportCtx,
+  ) => Promise<Partial<ImportCtx>>;
 
   listRequest: (ctx: ImportCtx) => {
     route: { path: string; method: string };
@@ -48,8 +66,17 @@ export interface ResourceSpec<R, P> {
   };
   keyOf: (read: R) => string;
   toRecord: (read: R) => CsvRecord;
-  write: (payload: P, existing: R | undefined, ctx: ImportCtx) => WriteRequest;
+  write: (
+    row: { record: CsvRecord; payload: P },
+    existing: R | undefined,
+    ctx: ImportCtx,
+  ) => WriteRequest;
 }
+
+export const column =
+  (name: string) =>
+  ({ record }: ImportRow<unknown>) =>
+    record[name];
 
 export const columnsOf = (spec: {
   required: readonly string[];

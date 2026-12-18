@@ -5,8 +5,13 @@ import { CsvUploader } from "@/components/imports/CsvUploader";
 import { ImportProgress } from "@/components/imports/ImportProgress";
 import { ReviewTable } from "@/components/imports/ReviewTable";
 import MasterDataFileSelector from "@/components/shared/MasterDataFileSelector";
+import { ResourceCategoryPicker } from "@/components/shared/ResourceCategoryPicker";
 import { disableOverride } from "@/config";
 import { useMasterDataAvailability } from "@/hooks/useMasterDataAvailability";
+import {
+  ResourceCategorySubType,
+  type ResourceCategoryRead,
+} from "@/types/base/resourceCategory/resourceCategory";
 import { downloadCsv } from "@/Utils/export";
 
 import {
@@ -35,13 +40,14 @@ export default function ImportPage<R, P>({
   facilityId?: string;
 }) {
   const [state, setState] = useState<State>({ step: "upload" });
+  const [category, setCategory] = useState<ResourceCategoryRead>();
   const { availability, files } = useMasterDataAvailability();
   const hasDataset = !!spec.dataset && !!availability[spec.dataset];
-  const ctx = { facilityId };
+  const ctx = { facilityId, category };
   const columns = columnsOf(spec);
 
   const load = async (text: string) => {
-    const parsed = parseInput(text, spec);
+    const parsed = parseInput(text, spec, ctx);
     if ("error" in parsed) {
       setState({ step: "upload", error: parsed.error });
       return;
@@ -79,6 +85,31 @@ export default function ImportPage<R, P>({
     case "upload":
       return (
         <div className="flex flex-col gap-6">
+          {spec.instanceLevel && !facilityId && (
+            <span className="bg-yellow-50 border border-yellow-200 p-2 rounded">
+              Facility not selected, imports will be created at instance level.
+            </span>
+          )}
+          {spec.categoryPicker && facilityId && (
+            <div className="flex flex-col gap-2">
+              <ResourceCategoryPicker
+                facilityId={facilityId}
+                resourceType={spec.categoryPicker}
+                resourceSubType={ResourceCategorySubType.other}
+                value={category?.slug}
+                onValueChange={setCategory}
+                placeholder="Select a category (optional, overrides CSV)"
+              />
+              <label className="text-xs text-muted-foreground">
+                (Optional) Select a category for the {spec.plural.toLowerCase()}{" "}
+                being imported. It will{" "}
+                <span className="font-semibold">
+                  override any category in the CSV
+                </span>
+                .
+              </label>
+            </div>
+          )}
           {hasDataset && (
             <MasterDataFileSelector
               title={spec.plural}
@@ -95,7 +126,7 @@ export default function ImportPage<R, P>({
               headers: columns,
               rows: spec.sample.map((r) => columns.map((c) => r[c] ?? "")),
             }}
-            sampleFilename={`sample_${spec.fileName}_import.csv`}
+            sampleFilename={`sample_${spec.name.toLowerCase()}_import.csv`}
             hints={[
               `Required: ${spec.required.join(", ")}`,
               "Existing items with the same key are updated",
@@ -120,9 +151,9 @@ export default function ImportPage<R, P>({
       return (
         <ReviewTable<Row["data"]>
           rows={state.rows}
-          columns={spec.review.map(({ header, column }) => ({
+          columns={spec.review.map(({ header, value }) => ({
             header,
-            accessor: (row) => row.record[column],
+            accessor: (row) => value(row, ctx),
           }))}
           resourceName={spec.name}
           onStartImport={startImport}

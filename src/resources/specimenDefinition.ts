@@ -17,6 +17,7 @@ import {
   code,
   codeCols,
   codeRecord,
+  column,
   compact,
   opt,
   quantity,
@@ -143,10 +144,10 @@ export const specimenDefinition: ResourceSpec<
     "container_preparation",
   ],
   review: [
-    { header: "Title", column: "title" },
-    { header: "Slug", column: "slug_value" },
-    { header: "Type Collected", column: "type_collected_display" },
-    { header: "Status", column: "status" },
+    { header: "Title", value: column("title") },
+    { header: "Slug", value: column("slug_value") },
+    { header: "Type Collected", value: column("type_collected_display") },
+    { header: "Status", value: column("status") },
   ],
   sample: [
     {
@@ -202,7 +203,7 @@ export const specimenDefinition: ResourceSpec<
     },
   ],
 
-  key: (r) => r.slug_value.toLowerCase(),
+  keyColumn: "slug_value",
   parse: (r) =>
     zodParse(PayloadSchema, toPayload(r)) as ReturnType<
       ResourceSpec<SpecimenDefinitionRead, SpecimenDefinitionCreate>["parse"]
@@ -252,7 +253,7 @@ export const specimenDefinition: ResourceSpec<
       container_preparation: c?.preparation ?? "",
     };
   },
-  write: (payload, existing, { facilityId }) =>
+  write: ({ payload }, existing, { facilityId }) =>
     existing
       ? writeRequest(
           specimenDefinitionApi.updateSpecimenDefinition,

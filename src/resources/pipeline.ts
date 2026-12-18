@@ -36,6 +36,7 @@ const message = (error: unknown, fallback: string) =>
 export function parseInput(
   text: string,
   spec: AnySpec,
+  ctx: ImportCtx,
 ): { error: string } | { rows: Row[] } {
   const { headers, rows } = parseCsvText(text);
   if (headers.length === 0) return { error: "CSV is empty or missing headers" };
@@ -55,12 +56,12 @@ export function parseInput(
           return [c, at === undefined ? "" : (cells[at] ?? "").trim()];
         }),
       );
-      const { data, errors } = spec.parse(record);
+      const { data, errors } = spec.parse(record, ctx);
       return {
         rowIndex: i + 2, // 1-indexed, after the header row
         raw: cells,
         errors,
-        data: { record, key: spec.key(record), payload: data },
+        data: { record, key: record[spec.keyColumn], payload: data },
       };
     }),
   };
@@ -75,15 +76,20 @@ export async function validate(
   const add = (key: string, reason: string) =>
     extra.set(key, [...(extra.get(key) ?? []), reason]);
 
-  const firstRow = new Map<string, number>();
+  const rowsByKey = new Map<string, number[]>();
+  for (const row of rows) {
+    rowsByKey.set(row.data.key, [
+      ...(rowsByKey.get(row.data.key) ?? []),
+      row.rowIndex,
+    ]);
+  }
   const duplicates = new Map<Row, string>();
   for (const row of rows) {
-    const seen = firstRow.get(row.data.key);
-    if (seen === undefined) firstRow.set(row.data.key, row.rowIndex);
-    else
+    const same = rowsByKey.get(row.data.key)!;
+    if (row.data.key && same.length > 1)
       duplicates.set(
         row,
-        `Duplicate key "${row.data.key}" (first in row ${seen})`,
+        `Duplicate ${spec.keyColumn} "${row.data.key}" (rows ${same.join(", ")})`,
       );
   }
 
@@ -112,8 +118,15 @@ export async function upsert(
     const { route, pathParams, queryParams } = spec.listRequest(ctx);
     const items = await batchFetchAll(route, { pathParams, queryParams });
     existing = new Map(items.map((item) => [spec.keyOf(item), item]));
+    ctx = {
+      ...ctx,
+      ...(await spec.prepare?.(
+        rows.map((r) => r.data),
+        ctx,
+      )),
+    };
   } catch (error) {
-    const reason = `Couldn't check existing items: ${message(error, "request failed")}`;
+    const reason = `Couldn't prepare the import: ${message(error, "request failed")}`;
     return rows.map(() => ({ status: "failed", reason }));
   }
 
@@ -122,7 +135,11 @@ export async function upsert(
     const chunk = rows.slice(i, i + BATCH_LIMIT);
     const results = await runBatchedWrites(
       chunk.map((r) =>
-        spec.write(r.data.payload, existing.get(r.data.key), ctx),
+        spec.write(
+          { record: r.data.record, payload: r.data.payload },
+          existing.get(r.data.key),
+          ctx,
+        ),
       ),
       sendBatch,
     );

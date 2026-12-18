@@ -14,7 +14,6 @@ import ExportsLayout, {
 import LocationExport from "@/components/pages/exports/LocationExport";
 import ObservationDefinitionExport from "@/components/pages/exports/ObservationDefinitionExport";
 import ProductExport from "@/components/pages/exports/ProductExport";
-import ProductKnowledgeExport from "@/components/pages/exports/ProductKnowledgeExport";
 import UsersExport from "@/components/pages/exports/UsersExport";
 import ValueSetExport from "@/components/pages/exports/ValueSetExport";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
@@ -22,11 +21,11 @@ import LinkUsersImport from "@/components/pages/LinkUsersImport";
 import LocationImport from "@/components/pages/Location/LocationImport";
 import ObservationDefinitionImport from "@/components/pages/ObservationDefinition/ObservationDefinitionImport";
 import ProductImport from "@/components/pages/Product/ProductImport";
-import ProductKnowledgeImport from "@/components/pages/ProductKnowledge/ProductKnowledgeImport";
 import UsersImportPage from "@/components/pages/Users/UsersImport";
 import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
 import ExportPage from "@/resources/ExportPage";
 import ImportPage from "@/resources/ImportPage";
+import { productKnowledge } from "@/resources/productKnowledge";
 import { specimenDefinition } from "@/resources/specimenDefinition";
 
 const importPages: Record<ImportTabId, () => ReactNode> = {
@@ -35,7 +34,7 @@ const importPages: Record<ImportTabId, () => ReactNode> = {
   "link-users": () => <LinkUsersImport />,
   locations: () => <LocationImport />,
   "charge-item-definition": () => <ChargeItemDefinitionImport />,
-  "product-knowledge": () => <ProductKnowledgeImport />,
+  "product-knowledge": () => <ImportPage spec={productKnowledge} />,
   product: () => <ProductImport />,
   "observation-definition": () => <ObservationDefinitionImport />,
   "activity-definition": () => <ActivityDefinitionImport />,
@@ -48,7 +47,7 @@ const exportPages: Record<ExportTabId, () => ReactNode> = {
   departments: () => <DepartmentExport />,
   locations: () => <LocationExport />,
   "charge-item-definition": () => <ChargeItemDefinitionExport />,
-  "product-knowledge": () => <ProductKnowledgeExport />,
+  "product-knowledge": () => <ExportPage spec={productKnowledge} />,
   product: () => <ProductExport />,
   "observation-definition": () => <ObservationDefinitionExport />,
   "activity-definition": () => <ActivityDefinitionExport />,
