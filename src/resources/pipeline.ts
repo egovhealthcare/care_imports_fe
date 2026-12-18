@@ -11,10 +11,11 @@ import { sendBatch } from "@/Utils/batchWrites";
 import { parseCsvText } from "@/Utils/csv";
 import { toCsvString } from "@/Utils/export";
 import { batchFetchAll } from "@/Utils/importHelpers";
-import { BATCH_LIMIT, runBatchedWrites } from "@/Utils/runBatchedWrites";
+import { runBatchedWrites, type WriteRequest } from "@/Utils/runBatchedWrites";
 
 import {
   columnsOf,
+  type CsvRecord,
   type ImportCtx,
   type ImportRow,
   type ResourceSpec,
@@ -37,9 +38,31 @@ export function parseInput(
   text: string,
   spec: AnySpec,
   ctx: ImportCtx,
-): { error: string } | { rows: Row[] } {
+): { error: string } | { rows: Row[]; notice?: string } {
   const { headers, rows } = parseCsvText(text);
   if (headers.length === 0) return { error: "CSV is empty or missing headers" };
+
+  const toRow = (record: CsvRecord, rowIndex: number, raw: string[]): Row => {
+    const { data, errors } = spec.parse(record, ctx);
+    return {
+      rowIndex,
+      raw,
+      errors,
+      data: { record, key: record[spec.keyColumn], payload: data },
+    };
+  };
+
+  if (spec.legacy?.detect(headers)) {
+    try {
+      const records = spec.legacy.convert(headers, rows);
+      return {
+        rows: records.map((r, i) => toRow(r, i + 2, Object.values(r))),
+        notice: spec.legacy.note,
+      };
+    } catch (error) {
+      return { error: message(error, "Couldn't read this CSV") };
+    }
+  }
 
   const index = new Map(headers.map((h, i) => [normalizeHeader(h), i]));
   const missing = spec.required.filter((c) => !index.has(normalizeHeader(c)));
@@ -49,22 +72,43 @@ export function parseInput(
 
   const columns = columnsOf(spec);
   return {
-    rows: rows.map((cells, i) => {
-      const record = Object.fromEntries(
-        columns.map((c) => {
-          const at = index.get(normalizeHeader(c));
-          return [c, at === undefined ? "" : (cells[at] ?? "").trim()];
-        }),
-      );
-      const { data, errors } = spec.parse(record, ctx);
-      return {
-        rowIndex: i + 2, // 1-indexed, after the header row
-        raw: cells,
-        errors,
-        data: { record, key: record[spec.keyColumn], payload: data },
-      };
-    }),
+    rows: rows.map((cells, i) =>
+      toRow(
+        Object.fromEntries(
+          columns.map((c) => {
+            const at = index.get(normalizeHeader(c));
+            return [c, at === undefined ? "" : (cells[at] ?? "").trim()];
+          }),
+        ),
+        i + 2, // 1-indexed, after the header row
+        cells,
+      ),
+    ),
   };
+}
+
+function hierarchyErrors(rows: Row[], parentColumn: string) {
+  const parentOf = new Map(
+    rows.map((r) => [r.data.key, r.data.record[parentColumn]]),
+  );
+  const errors = new Map<string, string>();
+  for (const [key, parent] of parentOf) {
+    if (!parent) continue;
+    if (!parentOf.has(parent)) {
+      errors.set(key, `Parent "${parent}" not found in the file`);
+      continue;
+    }
+    const path = [key];
+    for (let at = parent; at; at = parentOf.get(at) ?? "") {
+      if (at === key) {
+        errors.set(key, `Circular reference: ${[...path, key].join(" → ")}`);
+        break;
+      }
+      if (path.length > parentOf.size) break; // cycle above this row
+      path.push(at);
+    }
+  }
+  return errors;
 }
 
 export async function validate(
@@ -91,6 +135,15 @@ export async function validate(
         row,
         `Duplicate ${spec.keyColumn} "${row.data.key}" (rows ${same.join(", ")})`,
       );
+  }
+
+  if (spec.hierarchy) {
+    for (const [key, reason] of hierarchyErrors(
+      rows,
+      spec.hierarchy.parentColumn,
+    )) {
+      add(key, reason);
+    }
   }
 
   const valid = rows.filter((r) => r.errors.length === 0).map((r) => r.data);
@@ -131,34 +184,90 @@ export async function upsert(
   }
 
   const outcomes: Outcome[] = new Array(rows.length);
-  const writes = rows.flatMap((r, i) => {
-    const request = spec.write(
-      { record: r.data.record, payload: r.data.payload },
-      existing.get(r.data.key),
-      ctx,
-    );
-    if (request) return [{ i, request }];
-    outcomes[i] = { status: "skipped" };
-    return [];
-  });
-  onProgress(rows.length - writes.length);
+  const parentColumn = spec.hierarchy?.parentColumn;
+  const parentOf = (r: Row) =>
+    parentColumn ? r.data.record[parentColumn] : "";
+  const byKey = new Map(rows.map((r) => [r.data.key, r]));
+  const depth = new Map<Row, number>();
+  const depthOf = (r: Row): number => {
+    if (!depth.has(r)) {
+      const parent = byKey.get(parentOf(r));
+      depth.set(r, parent ? depthOf(parent) + 1 : 0);
+    }
+    return depth.get(r)!;
+  };
+  const levels: number[][] = [];
+  rows.forEach((r, i) => (levels[depthOf(r)] ??= []).push(i));
 
-  for (let start = 0; start < writes.length; start += BATCH_LIMIT) {
-    const chunk = writes.slice(start, start + BATCH_LIMIT);
+  const ids = new Map<string, string>();
+  let done = 0;
+  for (const level of levels) {
+    const writes: { i: number; request: WriteRequest; found: unknown }[] = [];
+    for (const i of level) {
+      const { record, key, payload } = rows[i].data;
+      const parent = parentOf(rows[i]);
+      const parentId = parent ? ids.get(parent) : undefined;
+      if (parent && !parentId) {
+        outcomes[i] = {
+          status: "failed",
+          reason: `Parent "${parent}" wasn't imported`,
+        };
+        continue;
+      }
+      const found = existing.get(
+        spec.hierarchy ? spec.hierarchy.matchKey(record, parentId ?? "") : key,
+      );
+      if (found) ids.set(key, idOf(found));
+      const request = spec.write({ record, payload }, found, {
+        ...ctx,
+        parentId,
+      });
+      if (request) writes.push({ i, request, found });
+      else outcomes[i] = { status: "skipped" };
+    }
+
     const results = await runBatchedWrites(
-      chunk.map((w) => w.request),
+      writes.map((w) => w.request),
       sendBatch,
     );
+    const followUps: { i: number; request: WriteRequest }[] = [];
     results.forEach((result, k) => {
-      const { i } = chunk[k];
-      outcomes[i] = result.ok
-        ? { status: existing.has(rows[i].data.key) ? "updated" : "created" }
-        : { status: "failed", reason: result.reason };
+      const { i, found } = writes[k];
+      if (!result.ok) {
+        outcomes[i] = { status: "failed", reason: result.reason };
+        return;
+      }
+      outcomes[i] = { status: found ? "updated" : "created" };
+      const id = idOf(result.data);
+      if (!id) return;
+      ids.set(rows[i].data.key, id);
+      if (!found) {
+        spec
+          .afterCreate?.(rows[i].data.record, id, ctx)
+          .forEach((request) => followUps.push({ i, request }));
+      }
     });
-    onProgress(rows.length - writes.length + start + chunk.length);
+    (
+      await runBatchedWrites(
+        followUps.map((f) => f.request),
+        sendBatch,
+      )
+    ).forEach((result, k) => {
+      if (!result.ok) {
+        outcomes[followUps[k].i] = {
+          status: "failed",
+          reason: `Created, but a follow-up write failed: ${result.reason}`,
+        };
+      }
+    });
+
+    done += level.length;
+    onProgress(done);
   }
   return outcomes;
 }
+
+const idOf = (item: unknown) => (item as { id?: string } | undefined)?.id ?? "";
 
 export function summarize(rows: Row[], outcomes: Outcome[]): ImportResults {
   const results = createEmptyResults();

@@ -15,6 +15,9 @@ export interface ImportCtx {
   /** Picked in the category picker; overrides the file's category */
   category?: ResourceCategoryRead;
   categorySlugs?: Map<string, string>;
+  departmentIds?: Map<string, string>;
+  /** Server id of the row's parent, for specs with a hierarchy */
+  parentId?: string;
 }
 
 export interface ParseResult<P> {
@@ -48,6 +51,19 @@ export interface ResourceSpec<R, P> {
   description?: string;
 
   keyColumn: string;
+  /** Rows link to a parent row's keyColumn; parents are written first */
+  hierarchy?: {
+    parentColumn: string;
+    /** Must equal keyOf(read) for the existing item this row updates */
+    matchKey: (record: CsvRecord, parentId: string) => string;
+  };
+  /** Converts an older CSV layout into this spec's columns */
+  legacy?: {
+    detect: (headers: string[]) => boolean;
+    convert: (headers: string[], rows: string[][]) => CsvRecord[];
+    note: string;
+  };
+  exportNote?: string;
   parse: (record: CsvRecord, ctx: ImportCtx) => ParseResult<P>;
   validate?: (
     rows: ImportRow<P>[],
@@ -71,6 +87,12 @@ export interface ResourceSpec<R, P> {
     existing: R | undefined,
     ctx: ImportCtx,
   ) => WriteRequest | undefined; // undefined skips the row
+  /** Extra writes for a newly created item, e.g. links to other resources */
+  afterCreate?: (
+    record: CsvRecord,
+    id: string,
+    ctx: ImportCtx,
+  ) => WriteRequest[];
 }
 
 export const column =

@@ -28,7 +28,7 @@ import { columnsOf, type ResourceSpec } from "./spec";
 type State =
   | { step: "upload"; error?: string }
   | { step: "validating"; count: number }
-  | { step: "review"; rows: Row[] }
+  | { step: "review"; rows: Row[]; notice?: string }
   | { step: "importing"; rows: Row[]; done: number }
   | { step: "done"; rows: Row[]; outcomes: Outcome[] };
 
@@ -57,6 +57,7 @@ export default function ImportPage<R, P>({
       setState({
         step: "review",
         rows: await validate(parsed.rows, spec, ctx),
+        notice: parsed.notice,
       });
     } catch (error) {
       setState({
@@ -149,17 +150,24 @@ export default function ImportPage<R, P>({
 
     case "review":
       return (
-        <ReviewTable<Row["data"]>
-          rows={state.rows}
-          columns={spec.review.map(({ header, value }) => ({
-            header,
-            accessor: (row) => value(row, ctx),
-          }))}
-          resourceName={spec.name}
-          onStartImport={startImport}
-          onBack={reset}
-          selectable
-        />
+        <div className="flex flex-col gap-4">
+          {state.notice && (
+            <span className="bg-yellow-50 border border-yellow-200 p-2 rounded text-sm">
+              {state.notice}
+            </span>
+          )}
+          <ReviewTable<Row["data"]>
+            rows={state.rows}
+            columns={spec.review.map(({ header, value }) => ({
+              header,
+              accessor: (row) => value(row, ctx),
+            }))}
+            resourceName={spec.name}
+            onStartImport={startImport}
+            onBack={reset}
+            selectable
+          />
+        </div>
       );
 
     case "importing":

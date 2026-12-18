@@ -15,7 +15,12 @@ export default function ExportPage<R, P>({
   return (
     <ExportCard<R>
       title={`Export ${spec.plural}`}
-      description={`Export all ${spec.plural.toLowerCase()} as a CSV file matching the import format.`}
+      description={[
+        `Export all ${spec.plural.toLowerCase()} as a CSV file matching the import format.`,
+        spec.exportNote,
+      ]
+        .filter(Boolean)
+        .join(" ")}
       queryKey={[spec.fileName, facilityId]}
       route={route}
       pathParams={pathParams}
