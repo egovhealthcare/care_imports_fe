@@ -6,12 +6,12 @@ import ExportsLayout, {
   ExportTabId,
 } from "@/components/pages/exports/ExportsLayout";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
-import LinkUsersImport from "@/components/pages/LinkUsersImport";
 import { activityDefinition } from "@/resources/activityDefinition";
 import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
 import { departments } from "@/resources/departments";
 import ExportPage from "@/resources/ExportPage";
 import ImportPage from "@/resources/ImportPage";
+import { linkUsers } from "@/resources/linkUsers";
 import { location } from "@/resources/location";
 import { observationDefinition } from "@/resources/observationDefinition";
 import { product } from "@/resources/product";
@@ -23,7 +23,7 @@ import { valueSet } from "@/resources/valueSet";
 const importPages: Record<ImportTabId, () => ReactNode> = {
   users: () => <ImportPage spec={users} />,
   departments: () => <ImportPage spec={departments} />,
-  "link-users": () => <LinkUsersImport />,
+  "link-users": () => <ImportPage spec={linkUsers} />,
   locations: () => <ImportPage spec={location} />,
   "charge-item-definition": () => <ImportPage spec={chargeItemDefinition} />,
   "product-knowledge": () => <ImportPage spec={productKnowledge} />,

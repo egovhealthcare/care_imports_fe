@@ -196,8 +196,15 @@ export async function upsert(
 ): Promise<Outcome[]> {
   let existing: Map<string, unknown>;
   try {
-    const { route, pathParams, queryParams } = spec.listRequest(ctx);
-    const items = await batchFetchAll(route, { pathParams, queryParams });
+    const items = spec.existing
+      ? await spec.existing(
+          rows.map((r) => r.data),
+          ctx,
+        )
+      : await batchFetchAll(
+          spec.listRequest!(ctx).route,
+          spec.listRequest!(ctx),
+        );
     existing = new Map(items.map((item) => [spec.keyOf(item), item]));
     ctx = {
       ...ctx,
@@ -319,6 +326,18 @@ export async function upsert(
     });
   }
   return outcomes;
+}
+
+export async function mapInChunks<T, U>(
+  items: T[],
+  size: number,
+  fn: (item: T) => Promise<U>,
+): Promise<U[]> {
+  const out: U[] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  }
+  return out;
 }
 
 const idOf = (item: unknown) => (item as { id?: string } | undefined)?.id ?? "";

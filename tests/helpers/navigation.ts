@@ -3,6 +3,7 @@ import { getFacility } from "../utils/facility";
 
 export type ImportTab =
   | "users"
+  | "link-users"
   | "departments"
   | "locations"
   | "charge-item-definition"

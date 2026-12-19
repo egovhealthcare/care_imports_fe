@@ -1,18 +1,7 @@
 import ExportCard from "@/components/shared/ExportCard";
 
+import { mapInChunks } from "./pipeline";
 import { columnsOf, type ResourceSpec } from "./spec";
-
-async function mapInChunks<T, U>(
-  items: T[],
-  size: number,
-  fn: (item: T) => Promise<U>,
-): Promise<U[]> {
-  const out: U[] = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
-  }
-  return out;
-}
 
 export default function ExportPage<R, P>({
   spec,
@@ -21,7 +10,7 @@ export default function ExportPage<R, P>({
   spec: ResourceSpec<R, P>;
   facilityId?: string;
 }) {
-  const { route, pathParams, queryParams } = spec.listRequest({ facilityId });
+  const { route, pathParams, queryParams } = spec.listRequest!({ facilityId });
   const columns = columnsOf(spec);
 
   return (

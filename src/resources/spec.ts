@@ -124,11 +124,14 @@ export interface ResourceSpec<R, P> {
     ctx: ImportCtx,
   ) => Promise<Partial<ImportCtx>>;
 
-  listRequest: (ctx: ImportCtx) => {
+  /** Lists existing items; resources without one list use `existing` and have no export */
+  listRequest?: (ctx: ImportCtx) => {
     route: { path: string; method: string };
     pathParams?: Record<string, string>;
     queryParams?: Record<string, string | number | boolean>;
   };
+  /** Existing items for the rows being imported, when there's no single list */
+  existing?: (rows: ImportRow<P>[], ctx: ImportCtx) => Promise<R[]>;
   /** Fetches the full item for export when the list leaves fields out */
   detail?: (read: R, ctx: ImportCtx) => Promise<R>;
   keyOf: (read: R) => string;
