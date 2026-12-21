@@ -37,9 +37,9 @@ const SD_OPTIONAL_HEADERS = [
   "collection_body_site_system",
   "collection_body_site_code",
   "collection_body_site_display",
-  "patient_preparation_system",
-  "patient_preparation_code",
-  "patient_preparation_display",
+  "patient_preparation_1_system",
+  "patient_preparation_1_code",
+  "patient_preparation_1_display",
   "is_derived",
   "preference",
   "single_use",
@@ -280,9 +280,9 @@ test.describe("Specimen Definition Import", () => {
           collection_body_site_system: SNOMED,
           collection_body_site_code: "53075003",
           collection_body_site_display: "Distal phalanx of hallux",
-          patient_preparation_system: SNOMED,
-          patient_preparation_code: "726054005",
-          patient_preparation_display: "After fasting",
+          patient_preparation_1_system: SNOMED,
+          patient_preparation_1_code: "726054005",
+          patient_preparation_1_display: "After fasting",
         }),
       ],
     );
@@ -317,6 +317,28 @@ test.describe("Specimen Definition Import", () => {
       expect(created.patient_preparation?.map((c) => c.code)).toEqual([
         "726054005",
       ]);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should name the incomplete patient preparation group", async ({
+    page,
+  }) => {
+    const csvPath = createTempCsv(
+      [...SD_REQUIRED_HEADERS, ...SD_OPTIONAL_HEADERS],
+      [
+        makeSdRowWith(Date.now(), {
+          patient_preparation_1_system: SNOMED,
+          patient_preparation_1_code: "726054005",
+        }),
+      ],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /patient preparation 1: display/i);
     } finally {
       cleanupTempFile(csvPath);
     }

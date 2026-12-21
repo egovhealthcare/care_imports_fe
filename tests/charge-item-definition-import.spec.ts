@@ -1,4 +1,4 @@
-import { expect, Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { fetchApiResults, getApiBaseUrl, getAuthHeaders } from "./helpers/api";
 import { cleanupTempFile, createTempCsv, uploadCsvFile } from "./helpers/csv";
 import {
@@ -27,13 +27,6 @@ interface MonetaryComponent {
 }
 interface PriceComponents {
   price_components: MonetaryComponent[];
-}
-
-async function enterCategory(page: Page) {
-  await page
-    .getByRole("textbox", { name: "e.g. Consultation Charges" })
-    .fill(`Test Category ${Date.now()}`);
-  await page.getByRole("button", { name: "Continue to Upload" }).click();
 }
 
 test.describe("Charge Item Definition Import", () => {
@@ -97,7 +90,7 @@ test.describe("Charge Item Definition Import", () => {
 
   test("should show upload UI with sample download", async ({ page }) => {
     await expect(
-      page.getByText("Import Charge Item Definitions"),
+      page.getByText(/import charge item definitions from csv/i),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /download sample/i }),
@@ -111,7 +104,6 @@ test.describe("Charge Item Definition Import", () => {
   });
 
   test("should upload valid CSV and import", async ({ page, request }) => {
-    await enterCategory(page);
     const suffix = Date.now();
     const uniqueTitle = `Consultation Fee ${suffix}`;
     const csvPath = createTempCsv(
@@ -125,6 +117,7 @@ test.describe("Charge Item Definition Import", () => {
         "derived_from_uri",
         "version",
         "can_edit_charge_item",
+        "category",
       ],
       [
         [
@@ -137,6 +130,7 @@ test.describe("Charge Item Definition Import", () => {
           "",
           "",
           "",
+          `Consultation ${suffix}`,
         ],
         [
           `Bed Charges ${suffix}`,
@@ -148,6 +142,7 @@ test.describe("Charge Item Definition Import", () => {
           "",
           "1",
           "false",
+          `Beds ${suffix}`,
         ],
       ],
     );
@@ -174,15 +169,14 @@ test.describe("Charge Item Definition Import", () => {
 
   test("should detect duplicate slugs", async ({ page }) => {
     const csvPath = createTempCsv(
-      ["title", "slug_value", "price"],
+      ["title", "slug_value", "price", "category"],
       [
-        ["Item A", "same-slug", "100"],
-        ["Item B", "same-slug", "200"], // duplicate
+        ["Item A", "same-slug", "100", "Test"],
+        ["Item B", "same-slug", "200", "Test"], // duplicate
       ],
     );
 
     try {
-      await enterCategory(page);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { invalidCount: 2 });
       await expectValidationError(page, /duplicate slug/i);
@@ -193,12 +187,11 @@ test.describe("Charge Item Definition Import", () => {
 
   test("should show error for invalid slug format", async ({ page }) => {
     const csvPath = createTempCsv(
-      ["title", "slug_value", "price"],
-      [["Test Item", "Invalid Slug!", "100"]], // uppercase + special char
+      ["title", "slug_value", "price", "category"],
+      [["Test Item", "Invalid Slug!", "100", "Test"]], // uppercase + special char
     );
 
     try {
-      await enterCategory(page);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { invalidCount: 1 });
       await expectValidationError(page, /slug must contain only/i);
@@ -209,12 +202,11 @@ test.describe("Charge Item Definition Import", () => {
 
   test("should show error for missing price", async ({ page }) => {
     const csvPath = createTempCsv(
-      ["title", "slug_value", "price"],
-      [["Test Item", "test-item", ""]], // missing price
+      ["title", "slug_value", "price", "category"],
+      [["Test Item", "test-item", "", "Test"]], // missing price
     );
 
     try {
-      await enterCategory(page);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { invalidCount: 1 });
       await expectValidationError(page, /price is required/i);
@@ -225,12 +217,11 @@ test.describe("Charge Item Definition Import", () => {
 
   test("should show error for missing title", async ({ page }) => {
     const csvPath = createTempCsv(
-      ["title", "slug_value", "price"],
-      [["", "test-slug", "100"]],
+      ["title", "slug_value", "price", "category"],
+      [["", "test-slug", "100", "Test"]],
     );
 
     try {
-      await enterCategory(page);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { invalidCount: 1 });
       await expectValidationError(page, /title is required/i);
@@ -246,7 +237,6 @@ test.describe("Charge Item Definition Import", () => {
     );
 
     try {
-      await enterCategory(page);
       await uploadCsvFile(page, csvPath);
       await expectUploadError(page, /missing required headers/i);
     } finally {
@@ -254,23 +244,19 @@ test.describe("Charge Item Definition Import", () => {
     }
   });
 
-  test("should disable title input and auto-populate when picker category is selected", async ({
-    page,
-  }) => {
-    const titleInput = page.getByRole("textbox", {
-      name: "e.g. Consultation Charges",
-    });
+  test("should require a category unless one is picked", async ({ page }) => {
+    const csvPath = createTempCsv(
+      ["title", "slug_value", "price"],
+      [["Test Item", "test-item", "100"]],
+    );
 
-    // Initially the input should be enabled and empty
-    await expect(titleInput).toBeEnabled();
-    await expect(titleInput).toHaveValue("");
-
-    // Select category from picker
-    await pickCategory(page, testCategoryTitle);
-
-    // Title input should now be disabled and auto-populated with the picker's category title
-    await expect(titleInput).toBeDisabled();
-    await expect(titleInput).toHaveValue(testCategoryTitle);
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /category is required/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
   });
 
   test("should import using picker category", async ({ page, request }) => {
@@ -282,16 +268,7 @@ test.describe("Charge Item Definition Import", () => {
     );
 
     try {
-      // Select category from picker instead of text input
       await pickCategory(page, testCategoryTitle);
-
-      // Verify title input is disabled and auto-populated
-      await expect(
-        page.getByRole("textbox", { name: "e.g. Consultation Charges" }),
-      ).toBeDisabled();
-
-      await page.getByRole("button", { name: "Continue to Upload" }).click();
-
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);
@@ -318,13 +295,19 @@ test.describe("Charge Item Definition Import", () => {
     const suffix = Date.now();
     // Create CSV with a fixed slug for re-import testing
     const csvPath = createTempCsv(
-      ["title", "slug_value", "price"],
-      [[`Re-import Test Item ${suffix}`, `re-import-test-${suffix}`, "100"]],
+      ["title", "slug_value", "price", "category"],
+      [
+        [
+          `Re-import Test Item ${suffix}`,
+          `re-import-test-${suffix}`,
+          "100",
+          testCategoryTitle,
+        ],
+      ],
     );
 
     try {
       // First import
-      await enterCategory(page);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);
@@ -334,7 +317,6 @@ test.describe("Charge Item Definition Import", () => {
       await goToImport(page, "charge-item-definition");
 
       // Second import (update) with same slug
-      await enterCategory(page);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);
@@ -343,6 +325,7 @@ test.describe("Charge Item Definition Import", () => {
       cleanupTempFile(csvPath);
     }
   });
+
   test("should import mrp and purchase price as informational components", async ({
     page,
     request,
@@ -355,7 +338,7 @@ test.describe("Charge Item Definition Import", () => {
     );
 
     try {
-      await enterCategory(page);
+      await pickCategory(page, testCategoryTitle);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);
@@ -387,7 +370,7 @@ test.describe("Charge Item Definition Import", () => {
     );
 
     try {
-      await enterCategory(page);
+      await pickCategory(page, testCategoryTitle);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { invalidCount: 1 });
       await expectValidationError(page, /mrp must be a non-negative number/i);
@@ -408,7 +391,7 @@ test.describe("Charge Item Definition Import", () => {
     );
 
     try {
-      await enterCategory(page);
+      await pickCategory(page, testCategoryTitle);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { invalidCount: 2 });
       await expectValidationError(
@@ -451,7 +434,7 @@ test.describe("Charge Item Definition Import", () => {
     );
 
     try {
-      await enterCategory(page);
+      await pickCategory(page, testCategoryTitle);
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);

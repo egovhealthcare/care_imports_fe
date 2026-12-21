@@ -9,10 +9,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import type { ImportProgress as ImportProgressData } from "@/hooks/useImportMutation";
 import type { ImportResults } from "@/internalTypes/common";
 import { CheckCircle2, Download, XCircle } from "lucide-react";
 import { useCallback } from "react";
+
+interface ImportProgressData {
+  total: number;
+  processed: number;
+  percentComplete: number;
+}
 
 export interface ImportProgressProps {
   /** Resource name for display */
@@ -32,6 +37,9 @@ export interface ImportProgressProps {
 
   /** Called when user clicks "Back" during import (optional cancel) */
   onBack?: () => void;
+
+  /** Download every imported row with its outcome */
+  onDownloadResults?: () => void;
 }
 
 export function ImportProgress({
@@ -41,6 +49,7 @@ export function ImportProgress({
   isImporting,
   onReset,
   onBack,
+  onDownloadResults,
 }: ImportProgressProps) {
   const downloadFailures = useCallback(() => {
     if (!results || results.failures.length === 0) return;
@@ -93,7 +102,8 @@ export function ImportProgress({
   // Import complete
   if (results) {
     const hasFailures = results.failures.length > 0;
-    const allFailed = results.created === 0 && results.updated === 0;
+    const allFailed =
+      results.failed > 0 && results.failed === results.processed;
     const allSucceeded = results.failures.length === 0;
 
     return (
@@ -186,9 +196,15 @@ export function ImportProgress({
                   Back
                 </Button>
               )}
-              <Button onClick={onReset} className={onBack ? "" : "ml-auto"}>
-                Import More
-              </Button>
+              <div className="ml-auto flex gap-2">
+                {onDownloadResults && (
+                  <Button variant="outline" onClick={onDownloadResults}>
+                    <Download className="h-4 w-4 mr-2" />
+                    Download Results
+                  </Button>
+                )}
+                <Button onClick={onReset}>Import More</Button>
+              </div>
             </div>
           </div>
         </CardContent>

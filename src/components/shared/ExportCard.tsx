@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Download, Loader2 } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { request } from "@/apis/request";
 import type { QueryParams } from "@/apis/types";
@@ -32,12 +32,14 @@ interface ExportCardProps<T> {
   pathParams?: Record<string, string>;
   /** Additional query parameters beyond limit/offset */
   queryParams?: QueryParams;
-  /** CSV column headers */
-  csvHeaders: string[];
-  /** Map a single API result row to CSV column values */
-  mapRow: (item: T) => string[];
-  /** Filename for the downloaded CSV */
-  filename: string;
+  /** The CSV files to download for the fetched items */
+  toFiles: (items: T[]) => Promise<
+    {
+      filename: string;
+      headers: string[];
+      rows: string[][];
+    }[]
+  >;
   /** Optional: transform results from the API before mapping (e.g. unwrap nested objects) */
   transformResults?: (results: T[]) => T[];
   /** Whether the component should fetch (e.g. wait for facilityId) */
@@ -51,9 +53,7 @@ export default function ExportCard<T>({
   route,
   pathParams,
   queryParams: extraQueryParams,
-  csvHeaders,
-  mapRow,
-  filename,
+  toFiles,
   transformResults,
   enabled = true,
 }: ExportCardProps<T>) {
@@ -106,19 +106,20 @@ export default function ExportCard<T>({
   const progressPercent =
     totalCount > 0 ? Math.round((fetchedCount / totalCount) * 100) : 0;
 
-  const handleDownload = () => {
-    const rows = allResults.map(mapRow);
-    // Numbered groups (tax_2_code, …) beyond group 1 are dropped when empty in
-    // every row, so exports stay narrow; group 1 always stays to show the shape.
-    const keep = csvHeaders.map(
-      (header, i) =>
-        !/_([2-9]|\d{2,})_/.test(header) || rows.some((row) => row[i]?.trim()),
-    );
-    const csvText = toCsvString(
-      csvHeaders.filter((_, i) => keep[i]),
-      rows.map((row) => row.filter((_, i) => keep[i])),
-    );
-    downloadCsv(filename, csvText);
+  const [preparing, setPreparing] = useState(false);
+  const [downloadError, setDownloadError] = useState<string>();
+  const handleDownload = async () => {
+    setPreparing(true);
+    setDownloadError(undefined);
+    try {
+      for (const { filename, headers, rows } of await toFiles(allResults)) {
+        downloadCsv(filename, toCsvString(headers, rows));
+      }
+    } catch (e) {
+      setDownloadError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPreparing(false);
+    }
   };
 
   return (
@@ -159,6 +160,11 @@ export default function ExportCard<T>({
           )}
 
           {/* Error state */}
+          {downloadError && (
+            <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {downloadError}
+            </div>
+          )}
           {isError && (
             <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
               {error instanceof Error
@@ -170,10 +176,14 @@ export default function ExportCard<T>({
           {/* Download button */}
           <Button
             onClick={handleDownload}
-            disabled={!isFullyLoaded || totalCount === 0}
+            disabled={!isFullyLoaded || totalCount === 0 || preparing}
             className="gap-2"
           >
-            <Download className="h-4 w-4" />
+            {preparing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
             Download CSV
           </Button>
         </CardContent>

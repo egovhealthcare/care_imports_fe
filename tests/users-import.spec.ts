@@ -66,6 +66,13 @@ test.describe("Users Import", () => {
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);
       await expectImportSuccess(page);
+      await expect(page.getByText("1 created")).toBeVisible();
+
+      await goToImport(page, "users");
+      await uploadCsvFile(page, csvPath);
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+      await expect(page.getByText("1 skipped")).toBeVisible();
     } finally {
       cleanupTempFile(csvPath);
     }

@@ -1,4 +1,4 @@
-import { expect, Page, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { cleanupTempFile, createTempCsv, uploadCsvFile } from "./helpers/csv";
 import {
   clickImportButton,
@@ -11,12 +11,7 @@ import { goToImport } from "./helpers/navigation";
 
 test.use({ storageState: "tests/.auth/user.json" });
 
-/** Skip the inventory configuration step to go straight to CSV upload. */
-async function skipInventoryConfig(page: Page) {
-  await page.getByRole("button", { name: /skip/i }).click();
-}
-
-/** Configure inventory destination (location + supplier) then continue. */
+/** Pick a stock destination location and supplier. */
 async function configureInventory(page: Page) {
   // Select a location from the tree picker
   const locationPicker = page
@@ -33,8 +28,6 @@ async function configureInventory(page: Page) {
 
   await supplierTrigger.click();
   await page.getByRole("option").first().click();
-
-  await page.getByRole("button", { name: /^continue$/i }).click();
 }
 
 test.describe("Product Import", () => {
@@ -42,60 +35,29 @@ test.describe("Product Import", () => {
     await goToImport(page, "product");
   });
 
-  // ─── Configuration Step ──────────────────────────────────────────
+  // ─── Stock Setup ─────────────────────────────────────────────────
 
-  test("should show inventory configuration screen", async ({ page }) => {
-    await expect(page.getByText("Import Products")).toBeVisible();
-    await expect(page.getByText(/select location/i)).toBeVisible();
-    await expect(page.getByText(/select supplier/i)).toBeVisible();
-    await expect(page.getByRole("button", { name: /skip/i })).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /^continue$/i }),
-    ).toBeVisible();
-  });
-
-  test("should show warning when location/supplier not selected", async ({
+  test("should show optional stock setup above the upload", async ({
     page,
   }) => {
+    await expect(page.getByText("Import Products from CSV")).toBeVisible();
+    await expect(page.getByText(/select location/i)).toBeVisible();
+    await expect(page.getByText(/select supplier/i)).toBeVisible();
     await expect(
       page.getByText(/without a location and supplier/i),
     ).toBeVisible();
-  });
-
-  test("continue button should be disabled without location and supplier", async ({
-    page,
-  }) => {
-    await expect(
-      page.getByRole("button", { name: /^continue$/i }),
-    ).toBeDisabled();
-  });
-
-  test("should download sample CSV from configuration screen", async ({
-    page,
-  }) => {
-    const download = await downloadSampleCsv(page);
-    expect(download.suggestedFilename()).toContain("product");
-    expect(download.suggestedFilename()).toMatch(/\.csv$/);
-  });
-
-  // ─── Skip Inventory Path ────────────────────────────────────────
-
-  test("should skip inventory config and show CSV upload", async ({ page }) => {
-    await skipInventoryConfig(page);
-    await expect(
-      page.getByText(/inventory stock will not be added/i),
-    ).toBeVisible();
-    // CSV upload should now be available
     await expect(
       page.locator('input[type="file"][accept=".csv"]'),
     ).toBeAttached();
   });
 
-  test("should upload valid CSV after skipping inventory and import", async ({
-    page,
-  }) => {
-    await skipInventoryConfig(page);
+  test("should download sample CSV", async ({ page }) => {
+    const download = await downloadSampleCsv(page);
+    expect(download.suggestedFilename()).toContain("product");
+    expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  });
 
+  test("should upload valid CSV without stock and import", async ({ page }) => {
     const suffix = Date.now();
     const csvPath = createTempCsv(
       ["name", "type", "product_knowledge_name"],
@@ -112,29 +74,7 @@ test.describe("Product Import", () => {
     }
   });
 
-  test("should allow going back to config from import step", async ({
-    page,
-  }) => {
-    await skipInventoryConfig(page);
-    await expect(
-      page.getByText(/inventory stock will not be added/i),
-    ).toBeVisible();
-
-    // Click Change to go back to config
-    await page.getByRole("button", { name: /change/i }).click();
-    await expect(page.getByText(/destination location/i)).toBeVisible();
-  });
-
-  // ─── With Inventory Config Path ─────────────────────────────────
-
-  test("should configure inventory and show destination in import step", async ({
-    page,
-  }) => {
-    await configureInventory(page);
-    await expect(page.getByText(/inventory destination/i)).toBeVisible();
-  });
-
-  test("should upload CSV with inventory fields after configuring inventory", async ({
+  test("should add stock, then update the same lot on re-import", async ({
     page,
   }) => {
     await configureInventory(page);
@@ -154,7 +94,7 @@ test.describe("Product Import", () => {
           `Inventory Product ${suffix}`,
           "medication",
           "50",
-          "LOT-001",
+          `LOT-${suffix}`,
           "31/12/2027",
           `Test PK ${suffix}`,
         ],
@@ -166,6 +106,16 @@ test.describe("Product Import", () => {
       await expectReviewTable(page, { validCount: 1, totalCount: 1 });
       await clickImportButton(page);
       await expectImportSuccess(page);
+      await expect(page.getByText("1 created")).toBeVisible();
+      await expect(page.getByText(/failed/i)).toHaveCount(0);
+
+      // Same product knowledge and lot: the product is updated, not duplicated
+      await goToImport(page, "product");
+      await uploadCsvFile(page, csvPath);
+      await expect(page.getByText(/match an existing product/i)).toBeVisible();
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+      await expect(page.getByText("1 updated")).toBeVisible();
     } finally {
       cleanupTempFile(csvPath);
     }
@@ -174,8 +124,6 @@ test.describe("Product Import", () => {
   // ─── Validation Errors (after skipping config) ──────────────────
 
   test("should show error for invalid product type", async ({ page }) => {
-    await skipInventoryConfig(page);
-
     const csvPath = createTempCsv(
       ["name", "type", "product_knowledge_name"],
       [["Test Product", "invalid_type", "Some PK"]],
@@ -193,8 +141,6 @@ test.describe("Product Import", () => {
   test("should show error when neither PK name nor PK slug provided", async ({
     page,
   }) => {
-    await skipInventoryConfig(page);
-
     const csvPath = createTempCsv(
       ["name", "type", "product_knowledge_name", "product_knowledge_slug"],
       [["Test Product", "medication", "", ""]],
@@ -215,8 +161,6 @@ test.describe("Product Import", () => {
   test("should show error when CID name provided without basePrice", async ({
     page,
   }) => {
-    await skipInventoryConfig(page);
-
     const csvPath = createTempCsv(
       [
         "name",
@@ -241,8 +185,6 @@ test.describe("Product Import", () => {
   test("should require a SNOMED dosageFormCode alongside dosageForm", async ({
     page,
   }) => {
-    await skipInventoryConfig(page);
-
     const csvPath = createTempCsv(
       ["name", "type", "product_knowledge_name", "dosageForm"],
       [["Test Product", "medication", "Some PK", "tablet"]],
@@ -258,8 +200,6 @@ test.describe("Product Import", () => {
   });
 
   test("should reject a non-numeric dosageFormCode", async ({ page }) => {
-    await skipInventoryConfig(page);
-
     const csvPath = createTempCsv(
       [
         "name",
@@ -283,8 +223,6 @@ test.describe("Product Import", () => {
   test("should accept dosageForm with a SNOMED dosageFormCode", async ({
     page,
   }) => {
-    await skipInventoryConfig(page);
-
     const csvPath = createTempCsv(
       [
         "name",
@@ -307,8 +245,6 @@ test.describe("Product Import", () => {
   test("should reject pack columns that disagree with inventoryQuantity", async ({
     page,
   }) => {
-    await skipInventoryConfig(page);
-
     const csvPath = createTempCsv(
       [
         "name",
@@ -331,8 +267,6 @@ test.describe("Product Import", () => {
   });
 
   test("should show error for missing product name", async ({ page }) => {
-    await skipInventoryConfig(page);
-
     const csvPath = createTempCsv(
       ["name", "type", "product_knowledge_name"],
       [["", "medication", "Some PK"]],

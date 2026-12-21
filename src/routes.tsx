@@ -1,58 +1,50 @@
 import { Redirect } from "raviger";
 import type { ReactNode } from "react";
 
-import ActivityDefinitionImport from "@/components/pages/ActivityDefinition/ActivityDefinitionImport";
-import ChargeItemDefinitionImport from "@/components/pages/ChargeItemDefinition/ChargeItemDefinitionImport";
 import { exportPath, importPath } from "@/components/pages/dataPaths";
-import DepartmentImport from "@/components/pages/Departments/DepartmentImport";
-import ActivityDefinitionExport from "@/components/pages/exports/ActivityDefinitionExport";
-import ChargeItemDefinitionExport from "@/components/pages/exports/ChargeItemDefinitionExport";
-import DepartmentExport from "@/components/pages/exports/DepartmentExport";
 import ExportsLayout, {
   ExportTabId,
 } from "@/components/pages/exports/ExportsLayout";
-import LocationExport from "@/components/pages/exports/LocationExport";
-import ObservationDefinitionExport from "@/components/pages/exports/ObservationDefinitionExport";
-import ProductExport from "@/components/pages/exports/ProductExport";
-import ProductKnowledgeExport from "@/components/pages/exports/ProductKnowledgeExport";
-import SpecimenDefinitionExport from "@/components/pages/exports/SpecimenDefinitionExport";
-import UsersExport from "@/components/pages/exports/UsersExport";
-import ValueSetExport from "@/components/pages/exports/ValueSetExport";
 import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
-import LinkUsersImport from "@/components/pages/LinkUsersImport";
-import LocationImport from "@/components/pages/Location/LocationImport";
-import ObservationDefinitionImport from "@/components/pages/ObservationDefinition/ObservationDefinitionImport";
-import ProductImport from "@/components/pages/Product/ProductImport";
-import ProductKnowledgeImport from "@/components/pages/ProductKnowledge/ProductKnowledgeImport";
-import SpecimenDefinitionImport from "@/components/pages/SpecimenDefinition/SpecimenDefinitionImport";
-import UsersImportPage from "@/components/pages/Users/UsersImport";
-import ValueSetImport from "@/components/pages/ValueSet/ValueSetImport";
+import { activityDefinition } from "@/resources/activityDefinition";
+import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
+import { departments } from "@/resources/departments";
+import ExportPage from "@/resources/ExportPage";
+import ImportPage from "@/resources/ImportPage";
+import { linkUsers } from "@/resources/linkUsers";
+import { location } from "@/resources/location";
+import { observationDefinition } from "@/resources/observationDefinition";
+import { product } from "@/resources/product";
+import { productKnowledge } from "@/resources/productKnowledge";
+import { specimenDefinition } from "@/resources/specimenDefinition";
+import { users } from "@/resources/users";
+import { valueSet } from "@/resources/valueSet";
 
 const importPages: Record<ImportTabId, () => ReactNode> = {
-  users: () => <UsersImportPage />,
-  departments: () => <DepartmentImport />,
-  "link-users": () => <LinkUsersImport />,
-  locations: () => <LocationImport />,
-  "charge-item-definition": () => <ChargeItemDefinitionImport />,
-  "product-knowledge": () => <ProductKnowledgeImport />,
-  product: () => <ProductImport />,
-  "observation-definition": () => <ObservationDefinitionImport />,
-  "activity-definition": () => <ActivityDefinitionImport />,
-  valuesets: () => <ValueSetImport />,
-  "specimen-definitions": () => <SpecimenDefinitionImport />,
+  users: () => <ImportPage spec={users} />,
+  departments: () => <ImportPage spec={departments} />,
+  "link-users": () => <ImportPage spec={linkUsers} />,
+  locations: () => <ImportPage spec={location} />,
+  "charge-item-definition": () => <ImportPage spec={chargeItemDefinition} />,
+  "product-knowledge": () => <ImportPage spec={productKnowledge} />,
+  product: () => <ImportPage spec={product} />,
+  "observation-definition": () => <ImportPage spec={observationDefinition} />,
+  "activity-definition": () => <ImportPage spec={activityDefinition} />,
+  valuesets: () => <ImportPage spec={valueSet} />,
+  "specimen-definitions": () => <ImportPage spec={specimenDefinition} />,
 };
 
 const exportPages: Record<ExportTabId, () => ReactNode> = {
-  users: () => <UsersExport />,
-  departments: () => <DepartmentExport />,
-  locations: () => <LocationExport />,
-  "charge-item-definition": () => <ChargeItemDefinitionExport />,
-  "product-knowledge": () => <ProductKnowledgeExport />,
-  product: () => <ProductExport />,
-  "observation-definition": () => <ObservationDefinitionExport />,
-  "activity-definition": () => <ActivityDefinitionExport />,
-  "specimen-definitions": () => <SpecimenDefinitionExport />,
-  valuesets: () => <ValueSetExport />,
+  users: () => <ExportPage spec={users} />,
+  departments: () => <ExportPage spec={departments} />,
+  locations: () => <ExportPage spec={location} />,
+  "charge-item-definition": () => <ExportPage spec={chargeItemDefinition} />,
+  "product-knowledge": () => <ExportPage spec={productKnowledge} />,
+  product: () => <ExportPage spec={product} />,
+  "observation-definition": () => <ExportPage spec={observationDefinition} />,
+  "activity-definition": () => <ExportPage spec={activityDefinition} />,
+  "specimen-definitions": () => <ExportPage spec={specimenDefinition} />,
+  valuesets: () => <ExportPage spec={valueSet} />,
 };
 
 const routes = {

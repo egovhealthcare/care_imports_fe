@@ -1,5 +1,6 @@
+import * as fs from "fs";
+
 import { expect, test } from "@playwright/test";
-import { fetchApiResults } from "./helpers/api";
 import { cleanupTempFile, createTempCsv, uploadCsvFile } from "./helpers/csv";
 import {
   clickImportButton,
@@ -9,6 +10,7 @@ import {
   expectValidationError,
 } from "./helpers/import-flow";
 import { goToImport } from "./helpers/navigation";
+import { fetchApiResults } from "./helpers/api";
 import { getFacility } from "./utils/facility";
 
 test.use({ storageState: "tests/.auth/user.json" });
@@ -46,6 +48,7 @@ test.describe("Department Import", () => {
     try {
       await uploadCsvFile(page, csvPath);
       await expectReviewTable(page, { validCount: 4, totalCount: 4 });
+      await expect(page.getByText(/old name\/parent layout/i)).toBeVisible();
       await clickImportButton(page);
       await expectImportSuccess(page);
     } finally {
@@ -65,7 +68,7 @@ test.describe("Department Import", () => {
 
     try {
       await uploadCsvFile(page, csvPath);
-      await expectReviewTable(page, { invalidCount: 1 });
+      await expectReviewTable(page, { invalidCount: 3 });
       await expectValidationError(page, /circular reference/i);
     } finally {
       cleanupTempFile(csvPath);
@@ -138,13 +141,89 @@ test.describe("Department Import", () => {
     }
   });
 
+  test("should import id/parent_id rows, then update them on re-import", async ({
+    page,
+  }) => {
+    const suffix = Date.now();
+    const csvPath = createTempCsv(
+      ["id", "name", "parent_id"],
+      [
+        ["root", `Surgery_${suffix}`, ""],
+        ["child", `Ortho_${suffix}`, "root"],
+        ["grandchild", `Spine_${suffix}`, "child"],
+      ],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 3, totalCount: 3 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+      await expect(page.getByText("3 created")).toBeVisible();
+
+      await goToImport(page, "departments");
+      await uploadCsvFile(page, csvPath);
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+      await expect(page.getByText("3 updated")).toBeVisible();
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should re-import exported departments as updates", async ({ page }) => {
+    const suffix = Date.now();
+    const names = [`ExpRoot_${suffix}`, `ExpChild_${suffix}`];
+    const csvPath = createTempCsv(
+      ["id", "name", "parent_id"],
+      [
+        ["a", names[0], ""],
+        ["b", names[1], "a"],
+      ],
+    );
+    try {
+      await uploadCsvFile(page, csvPath);
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+
+    await page.goto("/admin/data/export/departments");
+    await expect(page.getByText(/records ready/i)).toBeVisible({
+      timeout: 60_000,
+    });
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /download csv/i }).click(),
+    ]);
+    const lines = fs
+      .readFileSync((await download.path())!, "utf-8")
+      .split(/\r?\n/)
+      .filter(Boolean);
+    const ours = lines.filter((l) => names.some((n) => l.includes(n)));
+    expect(ours).toHaveLength(2);
+
+    const again = createTempCsv([], []);
+    fs.writeFileSync(again, [lines[0], ...ours].join("\n"));
+    try {
+      await goToImport(page, "departments");
+      await uploadCsvFile(page, again);
+      await expectReviewTable(page, { validCount: 2, totalCount: 2 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+      await expect(page.getByText("2 updated")).toBeVisible();
+    } finally {
+      cleanupTempFile(again);
+    }
+  });
   test("should import description and org type", async ({ page, request }) => {
     const suffix = Date.now();
     const csvPath = createTempCsv(
-      ["Name", "Parent", "Description", "Org Type"],
+      ["ID", "Name", "Parent ID", "Description", "Org Type"],
       [
-        [`Radiology_${suffix}`, "", "Imaging services", ""],
-        [`Radiology Night Team_${suffix}`, `Radiology_${suffix}`, "", "team"],
+        ["rad", `Radiology_${suffix}`, "", "Imaging services", ""],
+        ["rad-night", `Radiology Night Team_${suffix}`, "rad", "", "Team"],
       ],
     );
 
@@ -154,25 +233,20 @@ test.describe("Department Import", () => {
       await clickImportButton(page);
       await expectImportSuccess(page);
 
-      const facility = getFacility();
       const orgs = await fetchApiResults<{
         name: string;
-        description: string;
+        description: string | null;
         org_type: string;
       }>(request, "organizations/", {
-        facilityId: facility.id,
+        facilityId: getFacility().id,
         params: { name: String(suffix) },
       });
-
-      const dept = orgs.find((o) => o.name === `Radiology_${suffix}`);
-      const team = orgs.find(
-        (o) => o.name === `Radiology Night Team_${suffix}`,
+      expect(orgs.find((o) => o.name === `Radiology_${suffix}`)).toMatchObject(
+        { description: "Imaging services", org_type: "dept" },
       );
-      expect(dept).toMatchObject({
-        description: "Imaging services",
-        org_type: "dept",
-      });
-      expect(team?.org_type).toBe("team");
+      expect(
+        orgs.find((o) => o.name === `Radiology Night Team_${suffix}`)?.org_type,
+      ).toBe("team");
     } finally {
       cleanupTempFile(csvPath);
     }
@@ -180,8 +254,8 @@ test.describe("Department Import", () => {
 
   test("should show error for invalid org type", async ({ page }) => {
     const csvPath = createTempCsv(
-      ["Name", "Parent", "Description", "Org Type"],
-      [["BadTypeDept", "", "", "root"]],
+      ["id", "name", "org_type"],
+      [["bad", "BadTypeDept", "root"]],
     );
 
     try {
