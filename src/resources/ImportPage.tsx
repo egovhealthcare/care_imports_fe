@@ -221,7 +221,7 @@ export default function ImportPage<R, P>({
             rows={state.rows}
             columns={spec.review.map(({ header, value }) => ({
               header,
-              accessor: (row) => value(row, ctx),
+              accessor: (row) => value(row, { ...ctx, lookups: state.lookups }),
             }))}
             resourceName={spec.name}
             onStartImport={startImport}

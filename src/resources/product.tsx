@@ -134,27 +134,36 @@ function cidPayload(
   };
 }
 
+/** Product knowledge by ref; facility items win over instance items, which are only linked */
+function pkRefs(pks: ProductKnowledgeBase[]) {
+  const sorted = [...pks].sort(
+    (a, b) => Number(b.is_instance_level) - Number(a.is_instance_level),
+  );
+  return new Map(
+    sorted.flatMap((pk): [string, string][] => [
+      [`slug:${pk.slug_config?.slug_value ?? pk.slug}`, pk.slug],
+      [`name:${normalize(pk.name)}`, pk.slug],
+    ]),
+  );
+}
+
 /** Finds each referenced dependency, creating the ones referenced by a name that doesn't exist yet */
-async function resolve<T extends { slug: string }>(
+async function resolve(
   rows: CsvRecord[],
   refOf: (r: CsvRecord) => string,
   facilityId: string,
-  existing: T[],
-  nameOf: (item: T) => string,
+  known: Map<string, string>,
   create: (r: CsvRecord, slug: string) => ReturnType<typeof writeRequest>,
 ) {
   const slugs = new Map<string, string>();
   const errors = new Map<string, string>();
-  const byName = new Map(
-    existing.map((item) => [`name:${normalize(nameOf(item))}`, item.slug]),
-  );
   const missing = new Map<string, CsvRecord>();
   for (const r of rows) {
     const key = refOf(r);
     if (!key || slugs.has(key) || missing.has(key)) continue;
-    if (key.startsWith("slug:"))
+    if (known.has(key)) slugs.set(key, known.get(key)!);
+    else if (key.startsWith("slug:"))
       slugs.set(key, `f-${facilityId}-${key.slice(5)}`);
-    else if (byName.has(key)) slugs.set(key, byName.get(key)!);
     else missing.set(key, r);
   }
   const toCreate = [...missing.entries()];
@@ -308,7 +317,7 @@ export const product: ResourceSpec<ProductRead, Payload> = {
   description:
     "Upload a CSV to import products. Product knowledge and charge item definitions referenced by name are created when missing.",
   reviewNote:
-    "Rows whose product knowledge and lot_number match an existing product update it, and get no new stock. Rows without a lot_number always create a product.",
+    "Rows whose product knowledge and lot_number match an existing product update it, and get no new stock. Rows without a lot_number always create a product. Product knowledge marked (instance) is shared across facilities: it is linked, never changed.",
 
   required: ["name", "type"],
   optional: [
@@ -332,10 +341,13 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     { header: "Lot", value: ({ record }) => record.lot_number || "-" },
     {
       header: "PK",
-      value: ({ record }) =>
-        record.product_knowledge_slug ||
-        record.product_knowledge_name ||
-        record.name,
+      value: ({ record }, { lookups }) =>
+        (record.product_knowledge_slug ||
+          record.product_knowledge_name ||
+          record.name) +
+        (lookups?.pkRefs.get(pkRef(record))?.startsWith("i-")
+          ? " (instance)"
+          : ""),
     },
   ],
   sample: [
@@ -411,18 +423,30 @@ export const product: ResourceSpec<ProductRead, Payload> = {
       errors,
     };
   },
-  prepare: async (rows, { facilityId }) => {
-    const records = rows.map((r) => r.record);
-    const [pks, cids] = await Promise.all([
-      batchFetchAll<ProductKnowledgeBase>(
+  validate: async (rows, { facilityId }) => {
+    const refs = pkRefs(
+      await batchFetchAll<ProductKnowledgeBase>(
         productKnowledgeApi.listProductKnowledge,
         { queryParams: { facility: facilityId! } },
       ),
-      batchFetchAll<ChargeItemDefinitionBase>(
-        chargeItemDefinitionApi.listChargeItemDefinition,
-        { pathParams: { facilityId: facilityId! } },
-      ),
-    ]);
+    );
+    const errors = rows
+      .filter(
+        ({ record }) =>
+          record.product_knowledge_slug && !refs.has(pkRef(record)),
+      )
+      .map(({ key, record }) => ({
+        key,
+        reason: `Product knowledge not found: ${record.product_knowledge_slug}`,
+      }));
+    return { errors, lookups: { pkRefs: refs } };
+  },
+  prepare: async (rows, { facilityId, lookups }) => {
+    const records = rows.map((r) => r.record);
+    const cids = await batchFetchAll<ChargeItemDefinitionBase>(
+      chargeItemDefinitionApi.listChargeItemDefinition,
+      { pathParams: { facilityId: facilityId! } },
+    );
     const categories = async (
       resourceType: ResourceCategoryResourceType,
       names: string[],
@@ -454,8 +478,7 @@ export const product: ResourceSpec<ProductRead, Payload> = {
       records,
       pkRef,
       facilityId!,
-      pks,
-      (item) => item.name,
+      lookups!.pkRefs,
       (r, slug) =>
         writeRequest(
           productKnowledgeApi.createProductKnowledge,
@@ -467,8 +490,7 @@ export const product: ResourceSpec<ProductRead, Payload> = {
       records,
       cidRef,
       facilityId!,
-      cids,
-      (item) => item.title,
+      new Map(cids.map((c) => [`name:${normalize(c.title)}`, c.slug])),
       (r, slug) =>
         writeRequest(
           chargeItemDefinitionApi.createChargeItemDefinition,
@@ -514,7 +536,8 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     product_knowledge_name: read.product_knowledge?.name ?? "",
     charge_item_definition_name: read.charge_item_definition?.title ?? "",
     product_knowledge_slug: read.product_knowledge
-      ? stripFacilitySlugPrefix(read.product_knowledge.slug)
+      ? (read.product_knowledge.slug_config?.slug_value ??
+        stripFacilitySlugPrefix(read.product_knowledge.slug))
       : "",
     charge_item_definition_slug: read.charge_item_definition
       ? stripFacilitySlugPrefix(read.charge_item_definition.slug)
