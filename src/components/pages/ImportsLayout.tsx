@@ -27,6 +27,8 @@ export type ImportTabId =
 
 interface ImportsLayoutProps {
   activeTab: ImportTabId;
+  /** Set on a facility's own data page: fixes the facility and hides instance imports */
+  facilityId?: string;
   children: React.ReactNode;
 }
 
@@ -83,6 +85,28 @@ const NAV_GROUPS: { label: string; items: ImportNavItem[] }[] = [
   },
 ];
 
+/**
+ * A facility's own data page: no instance-only imports, and product knowledge
+ * (facility-scoped there) heads the catalog since products depend on it.
+ */
+const FACILITY_NAV_GROUPS = NAV_GROUPS.filter(
+  (group) => group.label !== "Instance",
+).map((group) =>
+  group.label === "Catalog"
+    ? {
+        ...group,
+        items: [
+          NAV_GROUPS[0].items.find((item) => item.id === "product-knowledge")!,
+          ...group.items,
+        ],
+      }
+    : group,
+);
+
+export const FACILITY_IMPORT_TAB_IDS = FACILITY_NAV_GROUPS.flatMap((group) =>
+  group.items.map((item) => item.id),
+);
+
 /** Imports that never use a facility, so the selector is hidden. */
 const NO_FACILITY_TABS: ImportTabId[] = ["users", "valuesets"];
 /** Imports that work with or without a facility. */
@@ -90,9 +114,11 @@ const OPTIONAL_FACILITY_TABS: ImportTabId[] = ["product-knowledge"];
 
 export default function ImportsLayout({
   activeTab,
+  facilityId,
   children,
 }: ImportsLayoutProps) {
-  const [selectedFacilityId, setSelectedFacilityId] = useSelectedFacility();
+  const [pickedFacilityId, setSelectedFacilityId] = useSelectedFacility();
+  const selectedFacilityId = facilityId ?? pickedFacilityId;
   const { availability } = useMasterDataAvailability();
 
   const showFacility = !NO_FACILITY_TABS.includes(activeTab);
@@ -106,23 +132,34 @@ export default function ImportsLayout({
       )
     : children;
 
-  const groups = NAV_GROUPS.map((group) => ({
-    label: group.label,
-    items: group.items.map((item) => ({
-      id: item.id,
-      label: item.label,
-      href: importPath(item.id),
-      icon: RESOURCE_ICONS[item.id],
-      badge: item.datasetKey && availability[item.datasetKey] && (
-        <Database className="size-3.5" aria-label="Master dataset available" />
-      ),
-    })),
-  }));
+  const groups = (facilityId ? FACILITY_NAV_GROUPS : NAV_GROUPS).map(
+    (group) => ({
+      label: group.label,
+      items: group.items.map((item) => ({
+        id: item.id,
+        label: item.label,
+        href: importPath(item.id, facilityId),
+        icon: RESOURCE_ICONS[item.id],
+        badge: item.datasetKey && availability[item.datasetKey] && (
+          <Database
+            className="size-3.5"
+            aria-label="Master dataset available"
+          />
+        ),
+      })),
+    }),
+  );
 
-  const exportTab = EXPORT_TAB_IDS.find((id) => id === activeTab) ?? "users";
+  const exportTab =
+    EXPORT_TAB_IDS.find((id) => id === activeTab) ??
+    (facilityId ? "departments" : "users");
   const modes = [
-    { label: "Import", href: importPath(activeTab), active: true },
-    { label: "Export", href: exportPath(exportTab), active: false },
+    { label: "Import", href: importPath(activeTab, facilityId), active: true },
+    {
+      label: "Export",
+      href: exportPath(exportTab, facilityId),
+      active: false,
+    },
   ];
 
   return (
@@ -132,7 +169,7 @@ export default function ImportsLayout({
       activeId={activeTab}
       modes={modes}
     >
-      {showFacility && (
+      {showFacility && !facilityId && (
         <FacilitySelector
           value={selectedFacilityId}
           onSelect={setSelectedFacilityId}

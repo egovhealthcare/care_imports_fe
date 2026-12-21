@@ -4,8 +4,12 @@ import type { ReactNode } from "react";
 import { exportPath, importPath } from "@/components/pages/dataPaths";
 import ExportsLayout, {
   ExportTabId,
+  FACILITY_EXPORT_TAB_IDS,
 } from "@/components/pages/exports/ExportsLayout";
-import ImportsLayout, { ImportTabId } from "@/components/pages/ImportsLayout";
+import ImportsLayout, {
+  FACILITY_IMPORT_TAB_IDS,
+  ImportTabId,
+} from "@/components/pages/ImportsLayout";
 import { activityDefinition } from "@/resources/activityDefinition";
 import { chargeItemDefinition } from "@/resources/chargeItemDefinition";
 import { departments } from "@/resources/departments";
@@ -67,6 +71,39 @@ const routes = {
       ),
     ]),
   ),
+
+  // A facility's own data page, linked from its sidebar: facility-level items only
+  "/facility/:facilityId/data": ({ facilityId }: { facilityId: string }) => (
+    <Redirect to={importPath("departments", facilityId)} />
+  ),
+  "/facility/:facilityId/data/import/:tab": ({
+    facilityId,
+    tab,
+  }: {
+    facilityId: string;
+    tab: ImportTabId;
+  }) =>
+    FACILITY_IMPORT_TAB_IDS.includes(tab) ? (
+      <ImportsLayout activeTab={tab} facilityId={facilityId}>
+        {importPages[tab]()}
+      </ImportsLayout>
+    ) : (
+      <Redirect to={importPath("departments", facilityId)} />
+    ),
+  "/facility/:facilityId/data/export/:tab": ({
+    facilityId,
+    tab,
+  }: {
+    facilityId: string;
+    tab: ExportTabId;
+  }) =>
+    FACILITY_EXPORT_TAB_IDS.includes(tab) ? (
+      <ExportsLayout activeTab={tab} facilityId={facilityId}>
+        {exportPages[tab]()}
+      </ExportsLayout>
+    ) : (
+      <Redirect to={exportPath("departments", facilityId)} />
+    ),
 
   // Old URLs, before imports and exports shared one page
   "/admin/import": () => <Redirect to={importPath("users")} />,

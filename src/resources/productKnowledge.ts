@@ -12,7 +12,6 @@ import {
 import productKnowledgeApi from "@/types/inventory/productKnowledge/productKnowledgeApi";
 import { writeRequest } from "@/Utils/batchWrites";
 import { splitCsvList } from "@/Utils/csv";
-import { batchFetchAll } from "@/Utils/importHelpers";
 import { upsertResourceCategories } from "@/Utils/resourceCategory";
 
 import {
@@ -177,19 +176,13 @@ export const productKnowledge: ResourceSpec<
     };
   },
 
+  // The list route adds instance items by default; a facility's import and export are its own items only
   listRequest: ({ facilityId }) => ({
     route: productKnowledgeApi.listProductKnowledge,
-    queryParams: (facilityId
-      ? { facility: facilityId }
-      : { facility_is_null: true }) as Record<string, string | boolean>,
+    queryParams: facilityId
+      ? { facility: facilityId, include_instance: false }
+      : { facility_is_null: true },
   }),
-  // The list route adds instance items by default; a facility import must not update them
-  existing: (_rows, ctx) => {
-    const { route, queryParams } = productKnowledge.listRequest!(ctx);
-    return batchFetchAll(route, {
-      queryParams: { ...queryParams, include_instance: false },
-    });
-  },
   keyOf,
   toRecord: (read) => {
     const routes = read.definitional?.intended_routes ?? [];

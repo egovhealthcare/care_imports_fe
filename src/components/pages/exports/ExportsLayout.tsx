@@ -25,6 +25,8 @@ export type ExportTabId =
 
 interface ExportsLayoutProps {
   activeTab: ExportTabId;
+  /** Set on a facility's own data page: fixes the facility and hides instance exports */
+  facilityId?: string;
   children: React.ReactNode;
 }
 
@@ -34,6 +36,18 @@ const item = (id: ExportTabId, label: string) => ({
   href: exportPath(id),
   icon: RESOURCE_ICONS[id],
 });
+
+/** A facility's own data page: same layout as its imports nav. */
+const FACILITY_NAV_GROUPS = (facilityId: string): SideNavGroup[] =>
+  NAV_GROUPS.filter((group) => group.label !== "Instance").map((group) => ({
+    ...group,
+    items: [
+      ...(group.label === "Catalog"
+        ? [item("product-knowledge", "Product knowledge")]
+        : []),
+      ...group.items,
+    ].map((i) => ({ ...i, href: exportPath(i.id as ExportTabId, facilityId) })),
+  }));
 
 /** Same grouping as the imports nav. */
 const NAV_GROUPS: SideNavGroup[] = [
@@ -65,6 +79,10 @@ export const EXPORT_TAB_IDS = NAV_GROUPS.flatMap((group) =>
   group.items.map((item) => item.id as ExportTabId),
 );
 
+export const FACILITY_EXPORT_TAB_IDS = FACILITY_NAV_GROUPS("").flatMap(
+  (group) => group.items.map((item) => item.id as ExportTabId),
+);
+
 /** Exports that never use a facility, so the selector is hidden. */
 const NO_FACILITY_TABS: ExportTabId[] = ["users", "valuesets"];
 /** Exports that work with or without a facility. */
@@ -72,9 +90,11 @@ const OPTIONAL_FACILITY_TABS: ExportTabId[] = ["product-knowledge"];
 
 export default function ExportsLayout({
   activeTab,
+  facilityId,
   children,
 }: ExportsLayoutProps) {
-  const [selectedFacilityId, setSelectedFacilityId] = useSelectedFacility();
+  const [pickedFacilityId, setSelectedFacilityId] = useSelectedFacility();
+  const selectedFacilityId = facilityId ?? pickedFacilityId;
 
   const showFacility = !NO_FACILITY_TABS.includes(activeTab);
   const requiresFacility =
@@ -89,18 +109,18 @@ export default function ExportsLayout({
 
   const modes = [
     // Every exportable resource can also be imported
-    { label: "Import", href: importPath(activeTab), active: false },
-    { label: "Export", href: exportPath(activeTab), active: true },
+    { label: "Import", href: importPath(activeTab, facilityId), active: false },
+    { label: "Export", href: exportPath(activeTab, facilityId), active: true },
   ];
 
   return (
     <SideNavLayout
       title="Data"
-      groups={NAV_GROUPS}
+      groups={facilityId ? FACILITY_NAV_GROUPS(facilityId) : NAV_GROUPS}
       activeId={activeTab}
       modes={modes}
     >
-      {showFacility && (
+      {showFacility && !facilityId && (
         <FacilitySelector
           value={selectedFacilityId}
           onSelect={setSelectedFacilityId}
