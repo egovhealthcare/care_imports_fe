@@ -1,14 +1,14 @@
 import { z } from "zod";
 
 // ─── Slug Validation ───────────────────────────────────────────────
-export const slugRegex = /^[a-z0-9_-]+$/;
+export const slugRegex = /^[a-z0-9][a-z0-9_-]*[a-z0-9]$/;
 
 export const SlugSchema = z
   .string()
   .min(1, "Slug is required")
   .regex(
     slugRegex,
-    "Slug must contain only lowercase letters, numbers, hyphens, and underscores",
+    "Slug must contain only lowercase letters, numbers, hyphens, and underscores, and start and end with a letter or number",
   );
 
 // ─── Status Enums ──────────────────────────────────────────────────

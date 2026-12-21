@@ -62,7 +62,7 @@ const slugOf = (r: CsvRecord) =>
   r.title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/-+$/, "");
+    .replace(/^-+|-+$/g, "");
 
 const keyOf = (read: { slug: string; slug_config?: { slug_value: string } }) =>
   read.slug_config?.slug_value ?? stripFacilitySlugPrefix(read.slug);
