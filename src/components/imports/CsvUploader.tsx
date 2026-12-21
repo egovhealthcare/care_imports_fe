@@ -10,7 +10,7 @@ import {
 import { downloadCsv } from "@/Utils/csv";
 import { csvEscape } from "@/Utils/importHelpers";
 import { AlertCircle, Download, Upload } from "lucide-react";
-import { useCallback, useId, useRef } from "react";
+import { useId, useRef } from "react";
 
 export interface CsvUploaderProps {
   /** Title displayed in the card header */
@@ -19,20 +19,17 @@ export interface CsvUploaderProps {
   /** Description displayed below the title */
   description?: string;
 
-  /** Called when a valid CSV file is selected */
-  onFileSelect: (file: File) => void;
+  /** Called with the selected CSV files */
+  onFilesSelect: (files: File[]) => void;
+
+  /** Allow selecting several files at once */
+  multiple?: boolean;
 
   /** Error message to display (e.g., missing headers) */
   error?: string;
 
-  /** Sample CSV data for download */
-  sampleCsv?: {
-    headers: string[];
-    rows: string[][];
-  };
-
-  /** Filename for the sample download */
-  sampleFilename?: string;
+  /** Sample CSVs for download */
+  samples?: { filename: string; headers: string[]; rows: string[][] }[];
 
   /** Optional hints shown below the upload area */
   hints?: string[];
@@ -44,13 +41,15 @@ export interface CsvUploaderProps {
   disabledMessage?: string;
 }
 
+const isCsv = (f: File) => f.type === "text/csv" || f.name.endsWith(".csv");
+
 export function CsvUploader({
   title,
   description,
-  onFileSelect,
+  onFilesSelect,
+  multiple = false,
   error,
-  sampleCsv,
-  sampleFilename = "sample.csv",
+  samples,
   hints,
   disabled = false,
   disabledMessage,
@@ -58,58 +57,23 @@ export function CsvUploader({
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileChange = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      if (!file) return;
+  const select = (list: FileList | null | undefined) => {
+    const files = Array.from(list ?? [])
+      .filter(isCsv)
+      .slice(0, multiple ? undefined : 1);
+    if (files.length > 0) onFilesSelect(files);
+  };
 
-      if (file.type !== "text/csv" && !file.name.endsWith(".csv")) {
-        // Let the parent handle the error through onFileSelect
-        // and they can set the error prop
-        return;
-      }
-
-      onFileSelect(file);
-
-      // Reset input so same file can be selected again
-      if (inputRef.current) {
-        inputRef.current.value = "";
-      }
-    },
-    [onFileSelect],
-  );
-
-  const handleDrop = useCallback(
-    (event: React.DragEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      event.stopPropagation();
-
-      if (disabled) return;
-
-      const file = event.dataTransfer.files?.[0];
-      if (file && (file.type === "text/csv" || file.name.endsWith(".csv"))) {
-        onFileSelect(file);
-      }
-    },
-    [onFileSelect, disabled],
-  );
-
-  const handleDragOver = useCallback(
-    (event: React.DragEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      event.stopPropagation();
-    },
-    [],
-  );
-
-  const downloadSample = useCallback(() => {
-    if (!sampleCsv) return;
-    const csvContent = [
-      sampleCsv.headers.map(csvEscape).join(","),
-      ...sampleCsv.rows?.map((row) => row.map(csvEscape).join(",")),
-    ].join("\n");
-    downloadCsv(sampleFilename, csvContent);
-  }, [sampleCsv, sampleFilename]);
+  const downloadSamples = () => {
+    for (const { filename, headers, rows } of samples ?? []) {
+      downloadCsv(
+        filename,
+        [headers, ...rows]
+          .map((row) => row.map(csvEscape).join(","))
+          .join("\n"),
+      );
+    }
+  };
 
   return (
     <Card>
@@ -130,8 +94,11 @@ export function CsvUploader({
           <>
             <div
               className="border-2 border-dashed border-border rounded-lg p-8 text-center hover:border-primary transition-colors cursor-pointer"
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (!disabled) select(event.dataTransfer.files);
+              }}
+              onDragOver={(event) => event.preventDefault()}
               onClick={() => inputRef.current?.click()}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
@@ -146,7 +113,11 @@ export function CsvUploader({
                 ref={inputRef}
                 type="file"
                 accept=".csv"
-                onChange={handleFileChange}
+                multiple={multiple}
+                onChange={(event) => {
+                  select(event.target.files);
+                  event.target.value = ""; // lets the same file be picked again
+                }}
                 className="hidden"
                 id={inputId}
                 disabled={disabled}
@@ -168,17 +139,17 @@ export function CsvUploader({
                     ))}
                   </div>
                 )}
-                {sampleCsv && (
+                {samples && samples.length > 0 && (
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={(e) => {
                       e.stopPropagation();
-                      downloadSample();
+                      downloadSamples();
                     }}
                   >
                     <Download className="h-4 w-4 mr-2" />
-                    Download Sample CSV
+                    Download Sample CSV{samples.length > 1 ? "s" : ""}
                   </Button>
                 )}
               </div>

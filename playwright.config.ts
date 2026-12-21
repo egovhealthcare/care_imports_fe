@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests",
+  // Import flows verify codes on the terminology server and can take ~30s each.
+  timeout: 90_000,
   globalSetup: "./tests/globalSetup",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

@@ -1,5 +1,3 @@
-import { csvEscape } from "@/Utils/importHelpers";
-
 /**
  * Constants and sample data for Observation Definition CSV imports.
  *
@@ -276,29 +274,17 @@ const SAMPLE_COMPONENT_ROWS: string[][] = [
   ],
 ];
 
-/* ------------------------------------------------------------------ */
-/*  CSV generators                                                     */
-/* ------------------------------------------------------------------ */
+const toRecords = (headers: readonly string[], rows: string[][]) =>
+  rows.map((row) =>
+    Object.fromEntries(headers.map((h, i) => [h, row[i] ?? ""])),
+  );
 
-const buildCsv = (headers: readonly string[], rows: string[][]): string => {
-  const headerLine = headers.join(",");
-  const dataLines = rows.map((row) => row.map(csvEscape).join(","));
-  return `${headerLine}\n${dataLines.join("\n")}`;
-};
+export const SAMPLE_DEFINITIONS = toRecords(
+  OBSERVATION_DEFINITION_CSV_HEADERS,
+  SAMPLE_DEFINITIONS_ROWS,
+);
 
-/**
- * Generate the sample definitions CSV (no component columns).
- */
-export const generateSampleDefinitionsCsv = (): string =>
-  buildCsv(OBSERVATION_DEFINITION_CSV_HEADERS, SAMPLE_DEFINITIONS_ROWS);
-
-/**
- * Generate the sample components CSV.
- */
-export const generateSampleComponentsCsv = (): string =>
-  buildCsv(COMPONENT_CSV_HEADERS, SAMPLE_COMPONENT_ROWS);
-
-/**
- * @deprecated Use generateSampleDefinitionsCsv + generateSampleComponentsCsv instead.
- */
-export const generateSampleCsv = generateSampleDefinitionsCsv;
+export const SAMPLE_COMPONENTS = toRecords(
+  COMPONENT_CSV_HEADERS,
+  SAMPLE_COMPONENT_ROWS,
+);

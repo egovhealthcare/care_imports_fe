@@ -55,19 +55,21 @@ export async function batchFetchAll<T>(
   // Import request lazily to avoid circular deps
   const { request } = await import("@/apis/request");
 
-  const allResults: T[] = [];
-  let offset = 0;
-
-  while (true) {
-    const response = (await (request as Function)(apiRoute, {
+  const page = (offset: number) =>
+    (request as Function)(apiRoute, {
       ...options,
       queryParams: { ...options?.queryParams, limit: pageSize, offset },
-    })) as { count: number; results: T[] };
+    }) as Promise<{ count: number; results: T[] }>;
 
-    allResults.push(...response.results);
-    offset += pageSize;
-    if (offset >= response.count) break;
+  const first = await page(0);
+  const allResults = [...first.results];
+  // The first page gives the total, so the rest are fetched a few at a time
+  for (let i = pageSize; i < first.count; i += pageSize * 5) {
+    const offsets: number[] = [];
+    for (let o = i; o < Math.min(i + pageSize * 5, first.count); o += pageSize)
+      offsets.push(o);
+    for (const { results } of await Promise.all(offsets.map(page)))
+      allResults.push(...results);
   }
-
   return allResults;
 }
