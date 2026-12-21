@@ -199,7 +199,7 @@ function StockSetup({
         Pick a destination location and supplier to add stock for rows with an
         inventoryQuantity.
       </p>
-      <div className="flex flex-col gap-2 md:flex-row">
+      <div className="flex flex-col gap-2 md:flex-row md:flex-wrap">
         <LocationTreePicker
           facilityId={facilityId!}
           value={options.location ?? ""}
