@@ -1,7 +1,7 @@
 import { format, parse as parseDate } from "date-fns";
 import { useEffect, useState } from "react";
 
-import { request } from "@/apis/request";
+import { HttpError, request } from "@/apis/request";
 import { LocationTreePicker } from "@/components/LocationTreePicker";
 import {
   Select,
@@ -48,6 +48,7 @@ import { upsertResourceCategories } from "@/Utils/resourceCategory";
 import { runBatchedWrites } from "@/Utils/runBatchedWrites";
 import { createSlug } from "@/Utils/slug";
 
+import { mapInChunks } from "./pipeline";
 import { column, opt, type CsvRecord, type ResourceSpec } from "./spec";
 
 type Payload = Omit<ProductCreate, "product_knowledge">;
@@ -134,17 +135,59 @@ function cidPayload(
   };
 }
 
-/** Product knowledge by ref; facility items win over instance items, which are only linked */
-function pkRefs(pks: ProductKnowledgeBase[]) {
-  const sorted = [...pks].sort(
-    (a, b) => Number(b.is_instance_level) - Number(a.is_instance_level),
-  );
-  return new Map(
-    sorted.flatMap((pk): [string, string][] => [
+const pkRefs = (pks: ProductKnowledgeBase[]) =>
+  new Map(
+    pks.flatMap((pk): [string, string][] => [
       [`slug:${pk.slug_config?.slug_value ?? pk.slug}`, pk.slug],
       [`name:${normalize(pk.name)}`, pk.slug],
     ]),
   );
+
+const listPk = (queryParams: Record<string, string | boolean>) =>
+  batchFetchAll<ProductKnowledgeBase>(
+    productKnowledgeApi.listProductKnowledge,
+    {
+      queryParams,
+    },
+  );
+
+const missingOn404 = (error: unknown) => {
+  if (error instanceof HttpError && error.status === 404) return undefined;
+  throw error;
+};
+
+// Above this many refs, listing all instance items is cheaper than looking each up
+const INSTANCE_LOOKUP_LIMIT = 50;
+
+/** Instance-level product knowledge for the refs a facility doesn't have; it is only linked, never changed */
+async function instanceRefs(keys: string[]) {
+  if (keys.length > INSTANCE_LOOKUP_LIMIT)
+    return pkRefs(await listPk({ facility_is_null: true }));
+  const found = await mapInChunks(
+    keys,
+    10,
+    async (key): Promise<[string, string][]> => {
+      const value = key.slice(5);
+      if (key.startsWith("slug:")) {
+        const pk = await request(productKnowledgeApi.retrieveProductKnowledge, {
+          pathParams: { slug: `i-${value}` },
+          silent: true,
+        }).catch(missingOn404);
+        return pk ? [[key, pk.slug]] : [];
+      }
+      // name search is fuzzy, so keep only an exact match
+      const { results } = await request(
+        productKnowledgeApi.listProductKnowledge,
+        {
+          queryParams: { facility_is_null: true, name: value, limit: 20 },
+          silent: true,
+        },
+      );
+      const pk = results.find((item) => normalize(item.name) === value);
+      return pk ? [[key, pk.slug]] : [];
+    },
+  );
+  return new Map(found.flat());
 }
 
 /** Finds each referenced dependency, creating the ones referenced by a name that doesn't exist yet */
@@ -424,12 +467,14 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     };
   },
   validate: async (rows, { facilityId }) => {
-    const refs = pkRefs(
-      await batchFetchAll<ProductKnowledgeBase>(
-        productKnowledgeApi.listProductKnowledge,
-        { queryParams: { facility: facilityId! } },
-      ),
+    const facility = pkRefs(
+      await listPk({ facility: facilityId!, include_instance: false }),
     );
+    const unresolved = [
+      ...new Set(rows.map(({ record }) => pkRef(record))),
+    ].filter((key) => !facility.has(key));
+    // Facility items win over instance items with the same ref
+    const refs = new Map([...(await instanceRefs(unresolved)), ...facility]);
     const errors = rows
       .filter(
         ({ record }) =>
