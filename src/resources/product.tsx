@@ -485,10 +485,6 @@ export const product: ResourceSpec<ProductRead, Payload> = {
       errors.push(
         "dosageFormCode must be a numeric SNOMED CT code (e.g. 385055001 for Tablet)",
       );
-    } else if (r.dosageForm && !r.dosageFormCode) {
-      errors.push(
-        "dosageForm needs a dosageFormCode: a SNOMED CT code from the Medication Form Codes valueset (e.g. 385055001 for Tablet)",
-      );
     }
     const packs = packQuantity(r);
     if (r.inventoryQuantity && packs && number(r.inventoryQuantity) !== packs) {
@@ -518,15 +514,28 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     ].filter((key) => !facility.has(key));
     // Facility items win over instance items with the same ref
     const refs = new Map([...(await instanceRefs(unresolved)), ...facility]);
-    const errors = rows
-      .filter(
-        ({ record }) =>
-          record.product_knowledge_slug && !refs.has(pkRef(record)),
-      )
-      .map(({ key, record }) => ({
-        key,
-        reason: `Product knowledge not found: ${record.product_knowledge_slug}`,
-      }));
+    const errors = rows.flatMap(({ key, record }) => {
+      if (refs.has(pkRef(record))) return [];
+      if (record.product_knowledge_slug) {
+        return [
+          {
+            key,
+            reason: `Product knowledge not found: ${record.product_knowledge_slug}`,
+          },
+        ];
+      }
+      // dosageForm is only used when the row creates product knowledge
+      if (record.dosageForm && !record.dosageFormCode) {
+        return [
+          {
+            key,
+            reason:
+              "dosageForm needs a dosageFormCode: a SNOMED CT code from the Medication Form Codes valueset (e.g. 385055001 for Tablet)",
+          },
+        ];
+      }
+      return [];
+    });
     return { errors, lookups: { pkRefs: refs } };
   },
   prepare: async (rows, { facilityId, lookups }) => {
