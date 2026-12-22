@@ -179,9 +179,9 @@ export const productKnowledge: ResourceSpec<
   // The list route adds instance items by default; a facility's import and export are its own items only
   listRequest: ({ facilityId }) => ({
     route: productKnowledgeApi.listProductKnowledge,
-    queryParams: facilityId
+    queryParams: (facilityId
       ? { facility: facilityId, include_instance: false }
-      : { facility_is_null: true },
+      : { facility_is_null: true }) as Record<string, string | boolean>,
   }),
   keyOf,
   toRecord: (read) => {
