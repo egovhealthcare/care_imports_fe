@@ -36,7 +36,6 @@ import productKnowledgeApi from "@/types/inventory/productKnowledge/productKnowl
 import {
   SupplyDeliveryCondition,
   SupplyDeliveryStatus,
-  SupplyDeliveryType,
 } from "@/types/inventory/supplyDelivery/supplyDelivery";
 import supplyDeliveryApi from "@/types/inventory/supplyDelivery/supplyDeliveryApi";
 import organizationApi from "@/types/organization/organizationApi";
@@ -77,6 +76,14 @@ function toIsoDate(value: string) {
 
 const number = (value: string) => (value ? Number(value) : undefined);
 
+const packQuantity = (r: CsvRecord) =>
+  (number(r.supplied_item_pack_quantity) ?? 0) *
+  (number(r.supplied_item_pack_size) ?? 0);
+
+// Blank inventoryQuantity is derived from the packs, as the backend does
+const stockQuantity = (r: CsvRecord) =>
+  r.inventoryQuantity || String(packQuantity(r) || 0);
+
 function pkPayload(
   r: CsvRecord,
   slug: string,
@@ -97,13 +104,12 @@ function pkPayload(
       display: "count",
     },
     category,
-    is_instance_level: false,
-    definitional: r.dosageForm
+    definitional: r.dosageFormCode
       ? {
           dosage_form: {
-            system: "system-medication",
-            code: r.dosageForm,
-            display: r.dosageForm,
+            system: "http://snomed.info/sct",
+            code: r.dosageFormCode,
+            display: r.dosageForm || r.dosageFormCode,
           },
           intended_routes: [],
           ingredients: [],
@@ -297,7 +303,7 @@ async function addStock(
   const reasons: (string | undefined)[] = created.map(() => undefined);
   const stocked = created
     .map((item, k) => ({ ...item, k }))
-    .filter((item) => Number(item.record.inventoryQuantity) > 0);
+    .filter((item) => Number(stockQuantity(item.record)) > 0);
   const today = new Date().toISOString().split("T")[0];
 
   for (let start = 0; start < stocked.length; start += DELIVERY_ORDER_SIZE) {
@@ -325,12 +331,16 @@ async function addStock(
       chunk.map((item) =>
         writeRequest(supplyDeliveryApi.createSupplyDelivery, undefined, {
           status: SupplyDeliveryStatus.completed,
-          supplied_item_type: SupplyDeliveryType.product,
           supplied_item: item.id,
-          supplied_item_quantity: item.record.inventoryQuantity,
+          supplied_item_quantity: stockQuantity(item.record),
           supplied_item_condition: SupplyDeliveryCondition.normal,
-          destination: location,
           order: order.id,
+          extensions: {},
+          total_purchase_price: number(item.record.total_purchase_price),
+          supplied_item_pack_quantity: number(
+            item.record.supplied_item_pack_quantity,
+          ),
+          supplied_item_pack_size: number(item.record.supplied_item_pack_size),
         }),
       ),
       sendBatch,
@@ -367,6 +377,7 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     "basePrice",
     "inventoryQuantity",
     "dosageForm",
+    "dosageFormCode",
     "lot_number",
     "expiration_date",
     "standard_pack_size",
@@ -375,12 +386,15 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     "charge_item_definition_name",
     "product_knowledge_slug",
     "charge_item_definition_slug",
+    "total_purchase_price",
+    "supplied_item_pack_quantity",
+    "supplied_item_pack_size",
   ],
   review: [
     { header: "Name", value: column("name") },
     { header: "Type", value: column("type") },
     { header: "Price", value: ({ record }) => record.basePrice || "-" },
-    { header: "Qty", value: ({ record }) => record.inventoryQuantity || "0" },
+    { header: "Qty", value: ({ record }) => stockQuantity(record) },
     { header: "Lot", value: ({ record }) => record.lot_number || "-" },
     {
       header: "PK",
@@ -399,13 +413,17 @@ export const product: ResourceSpec<ProductRead, Payload> = {
       type: "medication",
       basePrice: "12.5",
       inventoryQuantity: "100",
-      dosageForm: "tablet",
+      dosageForm: "Tablet",
+      dosageFormCode: "385055001",
       lot_number: "LOT-0001",
       expiration_date: "2027-12-31",
       standard_pack_size: "10",
       purchase_price: "8.50",
       product_knowledge_name: "Paracetamol",
       charge_item_definition_name: "Paracetamol Charge",
+      total_purchase_price: "85",
+      supplied_item_pack_quantity: "10",
+      supplied_item_pack_size: "10",
     },
     {
       name: "Surgical Gloves",
@@ -447,11 +465,32 @@ export const product: ResourceSpec<ProductRead, Payload> = {
       "inventoryQuantity",
       "standard_pack_size",
       "purchase_price",
+      "total_purchase_price",
     ]) {
       const value = number(r[field]);
       if (value !== undefined && !(value >= 0)) {
         errors.push(`${field} must be a non-negative number`);
       }
+    }
+    for (const field of [
+      "supplied_item_pack_quantity",
+      "supplied_item_pack_size",
+    ]) {
+      const value = number(r[field]);
+      if (value !== undefined && !(Number.isInteger(value) && value >= 1)) {
+        errors.push(`${field} must be a whole number of at least 1`);
+      }
+    }
+    if (r.dosageFormCode && !/^\d+$/.test(r.dosageFormCode)) {
+      errors.push(
+        "dosageFormCode must be a numeric SNOMED CT code (e.g. 385055001 for Tablet)",
+      );
+    }
+    const packs = packQuantity(r);
+    if (r.inventoryQuantity && packs && number(r.inventoryQuantity) !== packs) {
+      errors.push(
+        "inventoryQuantity must equal supplied_item_pack_quantity × supplied_item_pack_size (leave inventoryQuantity empty to derive it)",
+      );
     }
     if (errors.length) return { errors };
     return {
@@ -475,15 +514,28 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     ].filter((key) => !facility.has(key));
     // Facility items win over instance items with the same ref
     const refs = new Map([...(await instanceRefs(unresolved)), ...facility]);
-    const errors = rows
-      .filter(
-        ({ record }) =>
-          record.product_knowledge_slug && !refs.has(pkRef(record)),
-      )
-      .map(({ key, record }) => ({
-        key,
-        reason: `Product knowledge not found: ${record.product_knowledge_slug}`,
-      }));
+    const errors = rows.flatMap(({ key, record }) => {
+      if (refs.has(pkRef(record))) return [];
+      if (record.product_knowledge_slug) {
+        return [
+          {
+            key,
+            reason: `Product knowledge not found: ${record.product_knowledge_slug}`,
+          },
+        ];
+      }
+      // dosageForm is only used when the row creates product knowledge
+      if (record.dosageForm && !record.dosageFormCode) {
+        return [
+          {
+            key,
+            reason:
+              "dosageForm needs a dosageFormCode: a SNOMED CT code from the Medication Form Codes valueset (e.g. 385055001 for Tablet)",
+          },
+        ];
+      }
+      return [];
+    });
     return { errors, lookups: { pkRefs: refs } };
   },
   prepare: async (rows, { facilityId, lookups }) => {
@@ -574,6 +626,8 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     inventoryQuantity: "",
     dosageForm:
       read.product_knowledge?.definitional?.dosage_form?.display ?? "",
+    dosageFormCode:
+      read.product_knowledge?.definitional?.dosage_form?.code ?? "",
     lot_number: read.batch?.lot_number ?? "",
     expiration_date: read.expiration_date ?? "",
     standard_pack_size: read.standard_pack_size?.toString() ?? "",
@@ -587,6 +641,10 @@ export const product: ResourceSpec<ProductRead, Payload> = {
     charge_item_definition_slug: read.charge_item_definition
       ? stripFacilitySlugPrefix(read.charge_item_definition.slug)
       : "",
+    // Delivery columns: not on the product
+    total_purchase_price: "",
+    supplied_item_pack_quantity: "",
+    supplied_item_pack_size: "",
   }),
   write: ({ record, payload }, existing, { facilityId, lookups }) => {
     const pk = lookups?.pk.get(pkRef(record));

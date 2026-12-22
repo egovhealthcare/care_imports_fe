@@ -186,7 +186,8 @@ test.describe("Activity Definition Import", () => {
   test("should show master data section", async ({ page }) => {
     await expect(
       page.getByText(/import activity definitions from dataset/i),
-    ).toBeVisible();
+      // Listed from GitHub, which can be slow.
+    ).toBeVisible({ timeout: 15_000 });
   });
 
   test("should show error for missing required headers", async ({ page }) => {

@@ -9,6 +9,7 @@ import {
 } from "@/types/emr/specimenDefinition/specimenDefinition";
 import specimenDefinitionApi from "@/types/emr/specimenDefinition/specimenDefinitionApi";
 import { writeRequest } from "@/Utils/batchWrites";
+import { columnGroupHeaders, readColumnGroups } from "@/Utils/columnGroups";
 import { stripFacilitySlugPrefix } from "@/Utils/export";
 
 import { validateCodes } from "./pipeline";
@@ -30,6 +31,13 @@ import {
 } from "./spec";
 
 const Quantity = z.object({ value: zodDecimal(), unit: CodeSchema });
+const SNOMED = "http://snomed.info/sct";
+const ML = {
+  system: "http://unitsofmeasure.org",
+  code: "mL",
+  display: "milliliter",
+};
+const CODE_FIELDS = ["system", "code", "display"] as const;
 const Bool = z.boolean({ invalid_type_error: "Must be true or false" });
 
 const PayloadSchema = z.object({
@@ -40,7 +48,14 @@ const PayloadSchema = z.object({
   derived_from_uri: z.string().url("Must be a valid URL").optional(),
   type_collected: CodeSchema,
   patient_preparation: z.array(CodeSchema),
-  collection: z.object({ code: CodeSchema }).optional(),
+  collection: z
+    .object({
+      code: CodeSchema.optional(),
+      quantity: Quantity.optional(),
+      method: CodeSchema.optional(),
+      body_site: CodeSchema.optional(),
+    })
+    .optional(),
   type_tested: z
     .object({
       is_derived: Bool,
@@ -69,8 +84,10 @@ const PayloadSchema = z.object({
     .optional(),
 });
 
+const patientPreparation = (r: CsvRecord) =>
+  readColumnGroups((h) => r[h], "patient_preparation", CODE_FIELDS);
+
 function toPayload(r: CsvRecord) {
-  const collection = code(r, "collection");
   const tested = {
     is_derived: bool(r.is_derived),
     preference: opt(r.preference),
@@ -91,12 +108,17 @@ function toPayload(r: CsvRecord) {
   return {
     title: r.title,
     slug_value: r.slug_value,
-    status: r.status || SpecimenDefinitionStatus.active,
+    status: (r.status || SpecimenDefinitionStatus.active).toLowerCase(),
     description: r.description,
     derived_from_uri: opt(r.derived_from_uri),
     type_collected: code(r, "type_collected"),
-    patient_preparation: [],
-    collection: collection ? { code: collection } : undefined,
+    patient_preparation: patientPreparation(r).map((g) => g.values),
+    collection: compact({
+      code: code(r, "collection"),
+      quantity: quantity(r, "collection_quantity"),
+      method: code(r, "collection_method"),
+      body_site: code(r, "collection_body_site"),
+    }),
     // care requires is_derived and preference whenever type_tested is sent
     type_tested: compact(tested) && {
       ...tested,
@@ -131,6 +153,10 @@ export const specimenDefinition: ResourceSpec<
     "status",
     "derived_from_uri",
     ...codeCols("collection"),
+    ...quantityCols("collection_quantity"),
+    ...codeCols("collection_method"),
+    ...codeCols("collection_body_site"),
+    ...columnGroupHeaders("patient_preparation", CODE_FIELDS),
     "is_derived",
     "preference",
     "single_use",
@@ -151,67 +177,112 @@ export const specimenDefinition: ResourceSpec<
   ],
   sample: [
     {
-      title: "Blood",
-      slug_value: "blood",
-      description: "Blood specimen",
+      title: "Venous Blood (EDTA)",
+      slug_value: "venous-blood-edta",
+      description: "Whole blood in EDTA tube for haematology",
       ...codeRecord("type_collected", {
         system: "http://terminology.hl7.org/CodeSystem/v2-0487",
-        code: "ACNFLD",
-        display: "Fluid, Acne",
+        code: "BLDV",
+        display: "Blood venous",
       }),
       status: "active",
+      derived_from_uri: "https://example.org/specimens/venous-blood-edta",
       ...codeRecord("collection", {
-        system: "http://snomed.info/sct",
-        code: "278450005",
-        display: "Finger stick",
+        system: SNOMED,
+        code: "28520004",
+        display: "Venipuncture for blood test",
       }),
-      is_derived: "true",
+      ...quantityRecord("collection_quantity", { value: "3.00", unit: ML }),
+      ...codeRecord("collection_method", {
+        system: SNOMED,
+        code: "129316008",
+        display: "Aspiration - action",
+      }),
+      ...codeRecord("collection_body_site", {
+        system: SNOMED,
+        code: "49852007",
+        display: "Structure of median cubital vein",
+      }),
+      ...codeRecord("patient_preparation_1", {
+        system: SNOMED,
+        code: "726054005",
+        display: "After fasting",
+      }),
+      is_derived: "false",
       preference: "preferred",
       single_use: "true",
-      requirement: "Requirement",
+      requirement: "Fill to the marked line; invert gently 8 times",
       ...quantityRecord("retention", {
-        value: "1.00",
+        value: "48.00",
         unit: {
           system: "http://unitsofmeasure.org",
           code: "h",
           display: "hours",
         },
       }),
-      container_description: "Container Description",
-      ...quantityRecord("container_capacity", {
-        value: "5.00",
-        unit: {
-          system: "http://unitsofmeasure.org",
-          code: "mL",
-          display: "milliliter",
-        },
-      }),
+      container_description: "Lavender-top EDTA tube",
+      ...quantityRecord("container_capacity", { value: "4.00", unit: ML }),
       ...quantityRecord("container_minimum_volume_quantity", {
-        value: "5.00",
-        unit: {
-          system: "http://unitsofmeasure.org",
-          code: "mL",
-          display: "milliliter",
-        },
+        value: "2.00",
+        unit: ML,
       }),
       ...codeRecord("container_cap", {
         system: "http://terminology.hl7.org/CodeSystem/container-cap",
-        code: "black",
-        display: "black cap",
+        code: "lavender",
+        display: "lavender cap",
       }),
-      container_preparation: "Container Prep",
+      container_preparation: "Label with patient ID before collection",
+    },
+    {
+      // Minimum volume as text instead of a quantity: use one or the other.
+      title: "Midstream Urine",
+      slug_value: "midstream-urine",
+      description: "Clean-catch midstream urine for culture",
+      ...codeRecord("type_collected", {
+        system: "http://terminology.hl7.org/CodeSystem/v2-0487",
+        code: "UR",
+        display: "Urine",
+      }),
+      status: "draft",
+      is_derived: "false",
+      preference: "preferred",
+      single_use: "true",
+      container_description: "Sterile screw-cap container",
+      container_minimum_volume_string: "Fill to at least the 10 mL mark",
     },
   ],
 
   keyColumn: "slug_value",
-  parse: (r) =>
-    zodParse(PayloadSchema, toPayload(r)) as ReturnType<
+  parse: (r) => {
+    const result = zodParse(PayloadSchema, toPayload(r)) as ReturnType<
       ResourceSpec<SpecimenDefinitionRead, SpecimenDefinitionCreate>["parse"]
-    >,
+    >;
+    const errors = patientPreparation(r).flatMap(({ n, values }) =>
+      CODE_FIELDS.filter((f) => !values[f]).map(
+        (f) => `Patient preparation ${n}: ${f} is required`,
+      ),
+    );
+    return errors.length
+      ? {
+          errors: [
+            ...errors,
+            ...result.errors.filter(
+              (e) => !e.startsWith("patient_preparation."),
+            ),
+          ],
+        }
+      : result;
+  },
   validate: async (rows) => ({
     errors: await validateCodes(rows, (p) => [
       ["Type collected", p.type_collected],
       ["Collection", p.collection?.code],
+      ["Collection quantity unit", p.collection?.quantity?.unit],
+      ["Collection method", p.collection?.method],
+      ["Collection body site", p.collection?.body_site],
+      ...(p.patient_preparation ?? []).map(
+        (c) => ["Patient preparation", c] as [string, typeof c],
+      ),
       ["Retention unit", p.type_tested?.retention_time?.unit],
       ["Container capacity unit", p.type_tested?.container?.capacity?.unit],
       [
@@ -238,6 +309,15 @@ export const specimenDefinition: ResourceSpec<
       derived_from_uri: read.derived_from_uri ?? "",
       ...codeRecord("type_collected", read.type_collected),
       ...codeRecord("collection", read.collection?.code),
+      ...quantityRecord("collection_quantity", read.collection?.quantity),
+      ...codeRecord("collection_method", read.collection?.method),
+      ...codeRecord("collection_body_site", read.collection?.body_site),
+      ...Object.assign(
+        {},
+        ...(read.patient_preparation ?? []).map((c, i) =>
+          codeRecord(`patient_preparation_${i + 1}`, c),
+        ),
+      ),
       is_derived: str(t?.is_derived),
       preference: t?.preference ?? "",
       single_use: str(t?.single_use),

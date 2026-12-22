@@ -12,6 +12,8 @@ import {
 } from "@/types/base/condition/condition";
 import {
   InterpretationType,
+  type CustomValueSet,
+  type Interpretation,
   type QualifiedRange,
 } from "@/types/base/qualifiedRange/qualifiedRange";
 import {
@@ -23,10 +25,11 @@ import {
   type ObservationDefinitionReadSpec,
 } from "@/types/emr/observationDefinition/observationDefinition";
 import observationDefinitionApi from "@/types/emr/observationDefinition/observationDefinitionApi";
+import valueSetApi from "@/types/valueSet/valueSetApi";
 import { writeRequest } from "@/Utils/batchWrites";
 import { parseCsvText } from "@/Utils/csv";
 import { stripFacilitySlugPrefix } from "@/Utils/export";
-import { formatCode } from "@/Utils/importHelpers";
+import { batchFetchAll, formatCode } from "@/Utils/importHelpers";
 import {
   COMPONENT_CSV_HEADERS,
   OBSERVATION_QUALIFIED_RANGE_CSV_HEADERS as RANGE_COLUMNS,
@@ -36,6 +39,7 @@ import {
 
 import { recordsFrom } from "./pipeline";
 import {
+  bool,
   code,
   codeCols,
   codeRecord,
@@ -70,6 +74,34 @@ const OPTIONAL = [
 const COMPONENT_REQUIRED = ["observation_slug", "code_value", "code_display"];
 const GENDERS = ["male", "female", "transgender", "non_binary"];
 const AGE_UNITS = ["years", "months", "days"];
+const BAND_FIELDS = [
+  "range_valueset",
+  "range_highlight",
+  "range_code",
+  "range_icon",
+  "range_color",
+];
+const CODED_SETS = [
+  "normal_coded_value_set",
+  "critical_coded_value_set",
+  "abnormal_coded_value_set",
+] as const;
+/** Set once per age/gender condition; repeated on its band rows */
+const GROUP_FIELDS = [
+  ...CODED_SETS,
+  "default_interpretation_display",
+  "default_interpretation_highlight",
+];
+// FHIR v3 ObservationInterpretation codes (N, H, L, ...), read by care_fe
+const INTERPRETATION_CODE_SYSTEM =
+  "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation";
+
+type BandInterpretation = Interpretation & { icon?: string; color?: string };
+/** The backend spells this field `valuset`; the local CustomValueSet type says `valueset` */
+type ValuesetInterpretation = {
+  interpretation: BandInterpretation;
+  valuset: string;
+};
 
 const UNDETECTED =
   'Could not detect which file is definitions vs components. Make sure one file has an "observation_slug" header.';
@@ -151,7 +183,40 @@ function rangeError(r: CsvRecord) {
     Number(r.range_min) > Number(r.range_max)
   )
     return "Range min must be ≤ max";
+  for (const c of ["range_highlight", "default_interpretation_highlight"])
+    if (r[c] && typeof bool(r[c]) !== "boolean")
+      return `Invalid ${c} "${r[c]}" (must be true/false)`;
+  const bandOnly = BAND_FIELDS.filter((c) => r[c]);
+  if (!r.range_display && bandOnly.length > 0)
+    return `range_display is required when ${bandOnly.join("/")} is set`;
+  if (r.range_valueset && (r.range_min || r.range_max))
+    return "range_valueset cannot be combined with range_min/range_max";
 }
+
+const interpretation = (
+  display: string,
+  highlight = "",
+  code = "",
+  icon = "",
+  color = "",
+): BandInterpretation => ({
+  display,
+  highlight: bool(highlight) as boolean | undefined,
+  code: code
+    ? { system: INTERPRETATION_CODE_SYSTEM, code: code.toUpperCase(), display }
+    : undefined,
+  icon: opt(icon),
+  color: opt(color),
+});
+
+const bandInterpretation = (b: CsvRecord) =>
+  interpretation(
+    b.range_display,
+    b.range_highlight,
+    b.range_code,
+    b.range_icon,
+    b.range_color,
+  );
 
 /** Rows with the same age/gender condition form one qualified range of bands. */
 function qualifiedRanges(
@@ -161,8 +226,7 @@ function qualifiedRanges(
 ): QualifiedRange[] {
   const byCondition = new Map<string, CsvRecord[]>();
   for (const r of rows) {
-    if (!r.range_display && !r.age_min && !r.age_max && !r.age_op && !r.gender)
-      continue;
+    if (RANGE_COLUMNS.every((c) => !r[c])) continue;
     const error = rangeError(r);
     if (error) {
       errors.push(`${label} row ${r._row}: ${error}`);
@@ -173,8 +237,36 @@ function qualifiedRanges(
   }
 
   return [...byCondition.values()].flatMap((group) => {
+    const fields: CsvRecord = {};
+    for (const r of group) {
+      for (const c of GROUP_FIELDS) {
+        if (r[c] && fields[c] && r[c] !== fields[c]) {
+          errors.push(
+            `${label} row ${r._row}: ${c} "${r[c]}" conflicts with "${fields[c]}" from an earlier row with the same age/gender condition`,
+          );
+          return [];
+        }
+        fields[c] ||= r[c];
+      }
+    }
     const bands = group.filter((r) => r.range_display);
-    if (bands.length === 0) return [];
+    const numeric = bands.filter((b) => !b.range_valueset);
+    const coded = bands.filter((b) => b.range_valueset);
+    const codedSets = Object.fromEntries(
+      CODED_SETS.filter((c) => fields[c]).map((c) => [c, fields[c]]),
+    );
+    const isCoded = coded.length > 0 || Object.keys(codedSets).length > 0;
+    if (numeric.length > 0 && isCoded) {
+      errors.push(
+        `${label} row ${group[0]._row}: Cannot mix numeric ranges (range_min/range_max) with valuesets for the same age/gender condition`,
+      );
+      return [];
+    }
+    const hasDefault = !!(
+      fields.default_interpretation_display ||
+      fields.default_interpretation_highlight
+    );
+    if (numeric.length === 0 && !isCoded && !hasDefault) return [];
     const { age_min, age_max, age_op, gender } = group[0];
     const conditions: Condition[] = [];
     if (age_min || age_max) {
@@ -195,14 +287,34 @@ function qualifiedRanges(
         value: gender.toLowerCase(),
       });
     }
+    const valuesets: ValuesetInterpretation[] = coded.map((b) => ({
+      interpretation: bandInterpretation(b),
+      valuset: b.range_valueset,
+    }));
     return [
       {
-        ranges: bands.map((b) => ({
-          interpretation: { display: b.range_display },
+        ranges: numeric.map((b) => ({
+          interpretation: bandInterpretation(b),
           ...(b.range_min ? { min: b.range_min } : {}),
           ...(b.range_max ? { max: b.range_max } : {}),
         })),
-        _interpretation_type: InterpretationType.ranges,
+        _interpretation_type: isCoded
+          ? InterpretationType.valuesets
+          : InterpretationType.ranges,
+        ...codedSets,
+        ...(valuesets.length > 0
+          ? {
+              valueset_interpretation: valuesets as unknown as CustomValueSet[],
+            }
+          : {}),
+        ...(hasDefault
+          ? {
+              default_interpretation: interpretation(
+                fields.default_interpretation_display,
+                fields.default_interpretation_highlight,
+              ),
+            }
+          : {}),
         ...(conditions.length > 0 ? { conditions } : {}),
       } as QualifiedRange,
     ];
@@ -291,7 +403,7 @@ function parse(
   groups: Record<string, CsvRecord[]> | undefined,
 ) {
   const errors: string[] = [];
-  const ranges = qualifiedRanges(groups?.ranges ?? [], errors, "Row");
+  const ranges = qualifiedRanges(groups?.ranges ?? [], errors, "Definitions");
   const component = components(groups?.components ?? [], errors);
   if (ranges.length > 0 && component.length > 0) {
     errors.push(
@@ -350,18 +462,58 @@ function rangeRecords(ranges: QualifiedRange[] | undefined): CsvRecord[] {
         condition.gender = str(c.value);
       }
     }
-    const bands = "ranges" in qr ? (qr.ranges ?? []) : [];
-    return bands.length === 0
-      ? [condition]
-      : bands.map((b) => ({
-          ...condition,
-          range_display: b.interpretation?.display ?? "",
+    Object.assign(condition, {
+      normal_coded_value_set: qr.normal_coded_value_set ?? "",
+      critical_coded_value_set: qr.critical_coded_value_set ?? "",
+      abnormal_coded_value_set: qr.abnormal_coded_value_set ?? "",
+      default_interpretation_display: qr.default_interpretation?.display ?? "",
+      default_interpretation_highlight: qr.default_interpretation
+        ? str(!!qr.default_interpretation.highlight)
+        : "",
+    });
+    const band = (i: BandInterpretation | undefined, extra: CsvRecord) => ({
+      ...condition,
+      range_display: i?.display ?? "",
+      range_highlight: str(i?.highlight),
+      range_code: i?.code?.code ?? "",
+      range_icon: i?.icon ?? "",
+      range_color: i?.color ?? "",
+      ...extra,
+    });
+    const bands = [
+      ...(qr.ranges ?? []).map((b) =>
+        band(b.interpretation, {
           range_min: str(b.min),
           range_max: str(b.max),
-        }));
+        }),
+      ),
+      ...(
+        (qr.valueset_interpretation ??
+          []) as unknown as ValuesetInterpretation[]
+      ).map((v) => band(v.interpretation, { range_valueset: v.valuset ?? "" })),
+    ];
+    return bands.length === 0 ? [condition] : bands;
   });
   return records.length > 0 ? records : [{}];
 }
+
+/** Valueset slugs a definition's qualified ranges point to (root + components) */
+const valuesetsOf = (p: ObservationDefinitionCreateSpec) => [
+  ...new Set(
+    [
+      ...(p.qualified_ranges ?? []),
+      ...(p.component ?? []).flatMap((c) => c.qualified_ranges ?? []),
+    ].flatMap((qr) =>
+      [
+        ...CODED_SETS.map((c) => qr[c]),
+        ...(
+          (qr.valueset_interpretation ??
+            []) as unknown as ValuesetInterpretation[]
+        ).map((v) => v.valuset),
+      ].filter((s): s is string => !!s),
+    ),
+  ),
+];
 
 const keyOf = (read: ObservationDefinitionReadSpec) =>
   read.slug_config?.slug_value ?? stripFacilitySlugPrefix(read.slug ?? "");
@@ -396,7 +548,7 @@ export const observationDefinition: ResourceSpec<
   fileName: "observation_definitions",
   dataset: "observation-definition",
   description:
-    "Upload the definitions CSV, and optionally a components CSV (the file with an observation_slug column). Select both files at once.",
+    "Upload the definitions CSV, and optionally a components CSV (the file with an observation_slug column). Select both files at once. Each range row is one band; rows with the same age/gender condition form one qualified range. For coded results put a valueset slug in range_valueset (instead of range_min/range_max) or use the *_coded_value_set columns; the valuesets must already exist.",
 
   required: REQUIRED,
   optional: OPTIONAL,
@@ -409,6 +561,10 @@ export const observationDefinition: ResourceSpec<
     {
       header: "Components",
       value: (row) => String(row.payload?.component.length ?? 0),
+    },
+    {
+      header: "Valuesets",
+      value: (row) => (row.payload ? valuesetsOf(row.payload).join(", ") : ""),
     },
   ],
   sample: SAMPLE_DEFINITIONS,
@@ -428,6 +584,24 @@ export const observationDefinition: ResourceSpec<
   keyColumn: "slug_value",
   combine,
   parse: (r, { facilityId }, groups) => parse(r, facilityId, groups),
+  // The backend stores valueset slugs unchecked; an unknown one fails only when observations are interpreted
+  validate: async (rows) => {
+    if (!rows.some((r) => valuesetsOf(r.payload!).length > 0))
+      return { errors: [] };
+    const known = new Set(
+      (await batchFetchAll<{ slug: string }>(valueSetApi.list)).map(
+        (v) => v.slug,
+      ),
+    );
+    return {
+      errors: rows.flatMap(({ key, payload }) => {
+        const missing = valuesetsOf(payload!).filter((s) => !known.has(s));
+        return missing.length > 0
+          ? [{ key, reason: `Valueset not found: ${missing.join(", ")}` }]
+          : [];
+      }),
+    };
+  },
 
   listRequest: ({ facilityId }) => ({
     route: observationDefinitionApi.listObservationDefinition,

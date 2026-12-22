@@ -19,6 +19,16 @@ export const OBSERVATION_QUALIFIED_RANGE_CSV_HEADERS = [
   "range_display",
   "range_min",
   "range_max",
+  "range_valueset",
+  "range_highlight",
+  "range_code",
+  "range_icon",
+  "range_color",
+  "normal_coded_value_set",
+  "critical_coded_value_set",
+  "abnormal_coded_value_set",
+  "default_interpretation_display",
+  "default_interpretation_highlight",
 ];
 
 export const OBSERVATION_DEFINITION_CSV_HEADERS = [
@@ -96,17 +106,57 @@ const SAMPLE_DEFINITIONS_ROWS: string[][] = [
     "1558-6",
     "Glucose [Moles/volume] in Serum or Plasma",
     "quantity",
-    "", // body_site_system
-    "", // body_site_code
-    "", // body_site_display
-    "", // method_system
-    "", // method_code
-    "", // method_display
+    "http://snomed.info/sct",
+    "368208006",
+    "Left upper arm structure",
+    "http://snomed.info/sct",
+    "28233006",
+    "Venipuncture",
     "http://unitsofmeasure.org",
     "mmol/L",
     "mmol/L",
-    "", // derived_from_uri
+    "http://loinc.org/1558-6",
   ],
+  [
+    "Urinalysis",
+    "urinalysis",
+    "Urine dipstick panel",
+    "laboratory",
+    "active",
+    "http://loinc.org",
+    "24356-8",
+    "Urinalysis complete panel",
+    "string",
+  ],
+];
+
+const glucoseBand = (
+  range_display: string,
+  range_min: string,
+  range_max: string,
+  range_code: string,
+  range_highlight: string,
+  range_icon: string,
+  range_color: string,
+) => ({
+  title: "Fasting Blood Sugar",
+  slug_value: "fasting-blood-sugar",
+  range_display,
+  range_min,
+  range_max,
+  range_code,
+  range_highlight,
+  range_icon,
+  range_color,
+  default_interpretation_display: "Not interpreted",
+  default_interpretation_highlight: "false",
+});
+
+/** Root-level bands for fasting-blood-sugar; rows sharing slug and title add bands */
+const SAMPLE_GLUCOSE_BANDS = [
+  glucoseBand("Low", "", "3.9", "L", "true", "arrow-down", "#fca5a5"),
+  glucoseBand("Normal", "3.9", "5.5", "N", "false", "", ""),
+  glucoseBand("High", "5.5", "", "H", "true", "arrow-up", "#dc2626"),
 ];
 
 /**
@@ -279,12 +329,53 @@ const toRecords = (headers: readonly string[], rows: string[][]) =>
     Object.fromEntries(headers.map((h, i) => [h, row[i] ?? ""])),
   );
 
-export const SAMPLE_DEFINITIONS = toRecords(
+const [cbc, glucose, urinalysis] = toRecords(
   OBSERVATION_DEFINITION_CSV_HEADERS,
   SAMPLE_DEFINITIONS_ROWS,
 );
 
-export const SAMPLE_COMPONENTS = toRecords(
-  COMPONENT_CSV_HEADERS,
-  SAMPLE_COMPONENT_ROWS,
-);
+export const SAMPLE_DEFINITIONS = [
+  cbc,
+  { ...glucose, ...SAMPLE_GLUCOSE_BANDS[0] },
+  ...SAMPLE_GLUCOSE_BANDS.slice(1),
+  urinalysis,
+];
+
+const urineComponent = (code_value: string, code_display: string) => ({
+  observation_slug: "urinalysis",
+  code_system: "http://loinc.org",
+  code_value,
+  code_display,
+  permitted_data_type: "string",
+});
+
+/** Coded interpretations; the valueset slugs must already exist on the server */
+const SAMPLE_URINE_COMPONENTS = [
+  {
+    ...urineComponent("5792-7", "Glucose [Mass/volume] in Urine by Test strip"),
+    normal_coded_value_set: "urine-dipstick-negative",
+    abnormal_coded_value_set: "urine-dipstick-trace",
+    critical_coded_value_set: "urine-dipstick-positive",
+  },
+  {
+    ...urineComponent("20454-5", "Protein [Presence] in Urine by Test strip"),
+    range_display: "Negative",
+    range_valueset: "urine-dipstick-negative",
+    range_code: "NEG",
+    range_highlight: "false",
+  },
+  {
+    ...urineComponent("20454-5", "Protein [Presence] in Urine by Test strip"),
+    range_display: "Positive",
+    range_valueset: "urine-dipstick-positive",
+    range_code: "POS",
+    range_highlight: "true",
+    range_icon: "alert-triangle",
+    range_color: "#dc2626",
+  },
+];
+
+export const SAMPLE_COMPONENTS = [
+  ...toRecords(COMPONENT_CSV_HEADERS, SAMPLE_COMPONENT_ROWS),
+  ...SAMPLE_URINE_COMPONENTS,
+];

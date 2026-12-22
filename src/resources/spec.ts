@@ -237,3 +237,9 @@ export const quantityRecord = (
   [`${prefix}_value`]: str(q?.value),
   ...codeRecord(`${prefix}_unit`, q?.unit),
 });
+
+/** Drops numbered-group columns past the first (tax_2_code, …) that no row fills */
+export const usedColumns = (headers: readonly string[], rows: CsvRecord[]) =>
+  headers.filter(
+    (c) => !/_([2-9]|\d{2,})_/.test(c) || rows.some((r) => r[c]?.trim()),
+  );

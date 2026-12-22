@@ -182,6 +182,90 @@ test.describe("Product Import", () => {
     }
   });
 
+  test("should require a SNOMED dosageFormCode alongside dosageForm", async ({
+    page,
+  }) => {
+    const csvPath = createTempCsv(
+      ["name", "type", "product_knowledge_name", "dosageForm"],
+      [["Test Product", "medication", "Some PK", "tablet"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /dosageForm needs a dosageFormCode/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should reject a non-numeric dosageFormCode", async ({ page }) => {
+    const csvPath = createTempCsv(
+      [
+        "name",
+        "type",
+        "product_knowledge_name",
+        "dosageForm",
+        "dosageFormCode",
+      ],
+      [["Test Product", "medication", "Some PK", "Tablet", "tablet"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /numeric SNOMED CT code/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should accept dosageForm with a SNOMED dosageFormCode", async ({
+    page,
+  }) => {
+    const csvPath = createTempCsv(
+      [
+        "name",
+        "type",
+        "product_knowledge_name",
+        "dosageForm",
+        "dosageFormCode",
+      ],
+      [["Test Product", "medication", "Some PK", "Tablet", "385055001"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 1, totalCount: 1 });
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should reject pack columns that disagree with inventoryQuantity", async ({
+    page,
+  }) => {
+    const csvPath = createTempCsv(
+      [
+        "name",
+        "type",
+        "product_knowledge_name",
+        "inventoryQuantity",
+        "supplied_item_pack_quantity",
+        "supplied_item_pack_size",
+      ],
+      [["Test Product", "medication", "Some PK", "7", "2", "5"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /inventoryQuantity must equal/i);
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
   test("should show error for missing product name", async ({ page }) => {
     const csvPath = createTempCsv(
       ["name", "type", "product_knowledge_name"],

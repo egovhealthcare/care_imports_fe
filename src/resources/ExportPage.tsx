@@ -1,7 +1,7 @@
 import ExportCard from "@/components/shared/ExportCard";
 
 import { mapInChunks } from "./pipeline";
-import { columnsOf, type ResourceSpec } from "./spec";
+import { columnsOf, usedColumns, type ResourceSpec } from "./spec";
 
 export default function ExportPage<R, P>({
   spec,
@@ -40,11 +40,14 @@ export default function ExportPage<R, P>({
           ]
         )
           .filter((f, i) => i === 0 || f.rows.length > 0)
-          .map((f) => ({
-            filename: `${f.name}_export_${facilityId ?? "instance"}.csv`,
-            headers: [...f.headers],
-            rows: f.rows.map((r) => f.headers.map((c) => r[c] ?? "")),
-          }));
+          .map((f) => {
+            const headers = usedColumns(f.headers, f.rows);
+            return {
+              filename: `${f.name}_export_${facilityId ?? "instance"}.csv`,
+              headers,
+              rows: f.rows.map((r) => headers.map((c) => r[c] ?? "")),
+            };
+          });
       }}
     />
   );

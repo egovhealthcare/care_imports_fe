@@ -14,16 +14,19 @@ const matchKey = (parentId: string, name: string) =>
 
 /** Deprecated layout: name, parent (by name) */
 function fromNameParent(headers: string[], rows: string[][]): CsvRecord[] {
-  const at = (name: string) => headers.findIndex((h) => normalize(h) === name);
-  const [nameAt, parentAt, descriptionAt] = [
+  const at = (name: string) =>
+    headers.findIndex((h) => normalize(h).replace(/[^a-z]/g, "") === name);
+  const [nameAt, parentAt, descriptionAt, orgTypeAt] = [
     at("name"),
     at("parent"),
     at("description"),
+    at("orgtype"),
   ];
   const records = rows.map((cells) => ({
     name: cells[nameAt]?.trim() ?? "",
     parent: parentAt < 0 ? "" : (cells[parentAt]?.trim() ?? ""),
     description: descriptionAt < 0 ? "" : (cells[descriptionAt]?.trim() ?? ""),
+    org_type: orgTypeAt < 0 ? "" : (cells[orgTypeAt]?.trim() ?? ""),
   }));
   // Same-named departments may sit under different parents, so ids include the parent
   const idOf = (r: { name: string; parent: string }) =>
@@ -40,6 +43,7 @@ function fromNameParent(headers: string[], rows: string[][]): CsvRecord[] {
     name: r.name,
     parent_id: r.parent ? (idByName.get(normalize(r.parent)) ?? r.parent) : "",
     description: r.description,
+    org_type: r.org_type,
   }));
 }
 
@@ -55,20 +59,48 @@ export const departments: ResourceSpec<
   exportNote: "Rows link to their parent through id and parent_id.",
 
   required: ["id", "name"],
-  optional: ["parent_id", "description"],
+  optional: ["parent_id", "description", "org_type"],
   review: [
     { header: "Name", value: column("name") },
     {
       header: "Parent",
       value: ({ record }) => record.parent_id || "(root)",
     },
+    { header: "Type", value: ({ record }) => record.org_type || "dept" },
+    { header: "Description", value: column("description") },
   ],
   sample: [
-    { id: "cardiology", name: "Cardiology" },
+    // Names match the locations sample's department column
+    {
+      id: "admin",
+      name: "Administration",
+      description: "Hospital administration and records",
+    },
+    {
+      id: "pharmacy",
+      name: "Pharmacy",
+      description: "Inpatient and outpatient dispensing",
+    },
+    {
+      id: "emergency",
+      name: "Emergency Medicine",
+      description: "24x7 casualty and triage",
+    },
+    { id: "general-medicine", name: "General Medicine" },
+    {
+      id: "cardiology",
+      name: "Cardiology",
+      description: "Heart care services",
+    },
     { id: "cardiac-icu", name: "Cardiac ICU", parent_id: "cardiology" },
-    { id: "cardiac-surgery", name: "Cardiac Surgery", parent_id: "cardiology" },
-    { id: "pediatrics", name: "Pediatrics" },
-    { id: "pediatric-icu", name: "Pediatric ICU", parent_id: "pediatrics" },
+    { id: "pediatrics", name: "Pediatrics", org_type: "dept" },
+    {
+      id: "picu-nurses",
+      name: "Pediatric ICU Nurses",
+      parent_id: "pediatrics",
+      description: "Night shift team",
+      org_type: "team",
+    },
   ],
 
   keyColumn: "id",
@@ -79,17 +111,26 @@ export const departments: ResourceSpec<
     convert: fromNameParent,
     note: "This file uses the old name/parent layout, which is deprecated. It was converted to id/parent_id; export departments to get a file in the new layout.",
   },
-  parse: (r) =>
-    r.name
-      ? {
+  parse: (r) => {
+    // care_fe's department form offers only dept and team, defaulting to dept
+    const orgType = (r.org_type || "dept").toLowerCase();
+    const errors = [
+      !r.name && "Department name is required",
+      orgType !== FacilityOrganizationType.DEPT &&
+        orgType !== FacilityOrganizationType.TEAM &&
+        'Org type must be "dept" or "team"',
+    ].filter((e): e is string => Boolean(e));
+    return errors.length
+      ? { errors }
+      : {
           data: {
             name: r.name,
             description: r.description,
-            org_type: FacilityOrganizationType.TEAM,
+            org_type: orgType as FacilityOrganizationType,
           },
           errors: [],
-        }
-      : { errors: ["Department name is required"] },
+        };
+  },
 
   listRequest: ({ facilityId }) => ({
     route: facilityOrganizationApi.list,
@@ -101,6 +142,7 @@ export const departments: ResourceSpec<
     name: read.name,
     parent_id: read.parent?.id ?? "",
     description: read.description ?? "",
+    org_type: read.org_type ?? "",
   }),
   write: ({ payload }, existing, { facilityId, parentId }) => {
     const body = { ...payload, facility: facilityId!, parent: parentId };

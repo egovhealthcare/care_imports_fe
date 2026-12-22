@@ -60,15 +60,20 @@ test("specimen definition export re-imports as the same rows", async ({
     page.getByRole("button", { name: /download csv/i }).click(),
   ]);
   const [exportHeaders, ...rows] = await readCsv(download);
-  expect(exportHeaders).toEqual(headers);
-  const exported = rows.find((r) => r[headers.indexOf("slug_value")] === slug);
-  expect(exported, "exported row for the new slug").toBeDefined();
-  expect(Object.fromEntries(headers.map((h, i) => [h, exported![i]]))).toEqual(
-    input,
+  // Export drops numbered groups (patient_preparation_3_*, …) that are empty in every row
+  expect(exportHeaders).toEqual(
+    headers.filter((h) => exportHeaders.includes(h) || !/_\d+_/.test(h)),
   );
+  const exported = rows.find(
+    (r) => r[exportHeaders.indexOf("slug_value")] === slug,
+  );
+  expect(exported, "exported row for the new slug").toBeDefined();
+  expect(
+    Object.fromEntries(exportHeaders.map((h, i) => [h, exported![i]])),
+  ).toEqual(Object.fromEntries(exportHeaders.map((h) => [h, input[h]])));
 
   await goToImport(page, "specimen-definitions");
-  const again = createTempCsv(headers, [exported!]);
+  const again = createTempCsv(exportHeaders, [exported!]);
   try {
     await uploadCsvFile(page, again);
     await expectReviewTable(page, { validCount: 1, totalCount: 1 });

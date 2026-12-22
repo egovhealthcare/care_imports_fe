@@ -108,16 +108,23 @@ export function parseRows(
       errors,
       data: {
         record,
-        key: spec.rowKey ? spec.rowKey(record) : record[spec.keyColumn],
+        key: spec.rowKey
+          ? spec.rowKey(record)
+          : spec.hierarchy
+            ? hierarchyKey(record[spec.keyColumn])
+            : record[spec.keyColumn],
         payload: data,
       },
     };
   });
 }
 
+/** Hierarchy ids are file-local, so "B1" and "b1" are the same row */
+const hierarchyKey = (id: string | undefined) => (id ?? "").toLowerCase();
+
 function hierarchyErrors(rows: Row[], parentColumn: string) {
   const parentOf = new Map(
-    rows.map((r) => [r.data.key, r.data.record[parentColumn]]),
+    rows.map((r) => [r.data.key, hierarchyKey(r.data.record[parentColumn])]),
   );
   const errors = new Map<string, string>();
   for (const [key, parent] of parentOf) {
@@ -221,7 +228,7 @@ export async function upsert(
   const outcomes: Outcome[] = new Array(rows.length);
   const parentColumn = spec.hierarchy?.parentColumn;
   const parentOf = (r: Row) =>
-    parentColumn ? r.data.record[parentColumn] : "";
+    parentColumn ? hierarchyKey(r.data.record[parentColumn]) : "";
   const byKey = new Map(rows.map((r) => [r.data.key, r]));
   const depth = new Map<Row, number>();
   const depthOf = (r: Row): number => {

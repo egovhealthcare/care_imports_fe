@@ -14,6 +14,16 @@ import { getFacility } from "./utils/facility";
 
 test.use({ storageState: "tests/.auth/user.json" });
 
+const HEADERS = [
+  "id",
+  "name",
+  "type",
+  "description",
+  "inventory_usage",
+  "parent_id",
+  "department",
+];
+
 test.describe("Location Import", () => {
   test.beforeEach(async ({ page }) => {
     await goToImport(page, "locations");
@@ -129,8 +139,8 @@ test.describe("Location Import", () => {
 
     try {
       await uploadCsvFile(page, csvPath);
-      // Should show error about beds not being able to have departments
-      await expectReviewTable(page, { invalidCount: 1 });
+      // The bed can't have departments; the building fails on the unknown department
+      await expectReviewTable(page, { invalidCount: 2 });
       await expectValidationError(
         page,
         /beds cannot have managing organizations/i,
@@ -191,7 +201,7 @@ test.describe("Location Import", () => {
     const departmentId = (await created.json()).id;
 
     const csvPath = createTempCsv(
-      ["id", "name", "type", "parent_id", "departments"],
+      ["id", "name", "type", "parent_id", "department"],
       [
         ["b", `Block_${suffix}`, "building", "", department],
         ["w", `Ward_${suffix}`, "ward", "b", ""],
@@ -223,6 +233,85 @@ test.describe("Location Import", () => {
       await clickImportButton(page);
       await expectImportSuccess(page);
       await expect(page.getByText("3 updated")).toBeVisible();
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should import out-of-order rows and link parents (verified via API)", async ({
+    page,
+    request,
+  }) => {
+    const suffix = Date.now();
+    // Children before parents, mixed-case types and inventory usage
+    const csvPath = createTempCsv(HEADERS, [
+      ["r1", `Store_${suffix}`, "Room", "", "Store", "w1", ""],
+      ["w1", `Ward_${suffix}`, "WARD", "", "", "b1", ""],
+      ["b1", `Main_${suffix}`, "building", "Main building", "", "", ""],
+    ]);
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 3 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const fetchLocation = async (name: string) => {
+        const [location] = await fetchApiResults<{
+          id: string;
+          name: string;
+          inventory_usage: string;
+          parent?: { id: string };
+        }>(request, "location/", {
+          facilityId: getFacility().id,
+          params: { name, mode: "kind" },
+        });
+        expect(location?.name).toBe(name);
+        return location;
+      };
+      const building = await fetchLocation(`Main_${suffix}`);
+      const ward = await fetchLocation(`Ward_${suffix}`);
+      const store = await fetchLocation(`Store_${suffix}`);
+      expect(building.parent?.id).toBeFalsy();
+      expect(ward.parent?.id).toBe(building.id);
+      expect(store.parent?.id).toBe(ward.id);
+      expect(store.inventory_usage).toBe("store");
+      expect(ward.inventory_usage).toBe("none");
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should flag duplicate ids, missing parents, cycles and invalid values", async ({
+    page,
+  }) => {
+    const csvPath = createTempCsv(HEADERS, [
+      ["ok", "Valid", "building", "", "", "", ""],
+      ["dup", "Dup A", "room", "", "", "", ""],
+      ["dup", "Dup B", "room", "", "", "", ""],
+      ["orphan", "Orphan", "room", "", "", "nowhere", ""],
+      ["a", "Loop A", "room", "", "", "b", ""],
+      ["b", "Loop B", "room", "", "", "a", ""],
+      ["inv", "Bad usage", "room", "", "warehouse", "", ""],
+      ["kid", "Under bad parent", "room", "", "", "inv", ""],
+      ["nodept", "No dept", "room", "", "", "", "NoSuchDept_xyz"],
+    ]);
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 1, invalidCount: 8 });
+      await expectValidationError(page, /duplicate id/i);
+      await expectValidationError(page, /parent "nowhere" not found/i);
+      await expectValidationError(page, /circular reference/i);
+      await expectValidationError(page, /invalid inventory usage/i);
+      await expectValidationError(
+        page,
+        /parent "inv" is missing or has errors/i,
+      );
+      await expectValidationError(
+        page,
+        /department "NoSuchDept_xyz" not found/i,
+      );
     } finally {
       cleanupTempFile(csvPath);
     }

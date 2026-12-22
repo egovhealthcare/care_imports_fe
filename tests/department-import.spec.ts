@@ -10,6 +10,8 @@ import {
   expectValidationError,
 } from "./helpers/import-flow";
 import { goToImport } from "./helpers/navigation";
+import { fetchApiResults } from "./helpers/api";
+import { getFacility } from "./utils/facility";
 
 test.use({ storageState: "tests/.auth/user.json" });
 
@@ -213,6 +215,55 @@ test.describe("Department Import", () => {
       await expect(page.getByText("2 updated")).toBeVisible();
     } finally {
       cleanupTempFile(again);
+    }
+  });
+  test("should import description and org type", async ({ page, request }) => {
+    const suffix = Date.now();
+    const csvPath = createTempCsv(
+      ["ID", "Name", "Parent ID", "Description", "Org Type"],
+      [
+        ["rad", `Radiology_${suffix}`, "", "Imaging services", ""],
+        ["rad-night", `Radiology Night Team_${suffix}`, "rad", "", "Team"],
+      ],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { validCount: 2, totalCount: 2 });
+      await clickImportButton(page);
+      await expectImportSuccess(page);
+
+      const orgs = await fetchApiResults<{
+        name: string;
+        description: string | null;
+        org_type: string;
+      }>(request, "organizations/", {
+        facilityId: getFacility().id,
+        params: { name: String(suffix) },
+      });
+      expect(orgs.find((o) => o.name === `Radiology_${suffix}`)).toMatchObject(
+        { description: "Imaging services", org_type: "dept" },
+      );
+      expect(
+        orgs.find((o) => o.name === `Radiology Night Team_${suffix}`)?.org_type,
+      ).toBe("team");
+    } finally {
+      cleanupTempFile(csvPath);
+    }
+  });
+
+  test("should show error for invalid org type", async ({ page }) => {
+    const csvPath = createTempCsv(
+      ["id", "name", "org_type"],
+      [["bad", "BadTypeDept", "root"]],
+    );
+
+    try {
+      await uploadCsvFile(page, csvPath);
+      await expectReviewTable(page, { invalidCount: 1 });
+      await expectValidationError(page, /org type must be "dept" or "team"/i);
+    } finally {
+      cleanupTempFile(csvPath);
     }
   });
 });

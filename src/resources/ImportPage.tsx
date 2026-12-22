@@ -26,6 +26,7 @@ import {
 } from "./pipeline";
 import {
   columnsOf,
+  usedColumns,
   type ImportCtx,
   type InputFile,
   type ResourceSpec,
@@ -181,11 +182,14 @@ export default function ImportPage<R, P>({
                   rows: spec.sample,
                 },
               ]
-            ).map((f) => ({
-              filename: f.name,
-              headers: [...f.headers],
-              rows: f.rows.map((r) => f.headers.map((c) => r[c] ?? "")),
-            }))}
+            ).map((f) => {
+              const headers = usedColumns(f.headers, f.rows);
+              return {
+                filename: f.name,
+                headers,
+                rows: f.rows.map((r) => headers.map((c) => r[c] ?? "")),
+              };
+            })}
             hints={[
               `Required: ${spec.required.join(", ")}`,
               "Existing items with the same key are updated",
