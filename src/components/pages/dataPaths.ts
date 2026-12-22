@@ -16,10 +16,15 @@ import {
 import type { ExportTabId } from "@/components/pages/exports/ExportsLayout";
 import type { ImportTabId } from "@/components/pages/ImportsLayout";
 
-// Imports and exports share the /admin/data prefix so one care_fe sidebar
-// entry stays highlighted on both.
-export const importPath = (id: ImportTabId) => `/admin/data/import/${id}`;
-export const exportPath = (id: ExportTabId) => `/admin/data/export/${id}`;
+// Imports and exports share one prefix so one care_fe sidebar entry stays
+// highlighted on both: /admin/data for the instance, /facility/:id/data for a
+// facility's own sidebar.
+const dataBase = (facilityId?: string) =>
+  facilityId ? `/facility/${facilityId}/data` : "/admin/data";
+export const importPath = (id: ImportTabId, facilityId?: string) =>
+  `${dataBase(facilityId)}/import/${id}`;
+export const exportPath = (id: ExportTabId, facilityId?: string) =>
+  `${dataBase(facilityId)}/export/${id}`;
 
 // Same icons care_fe uses for these resources in its sidebar and facility
 // settings nav (Link users has no care_fe equivalent).
