@@ -72,11 +72,13 @@ const routes = {
     ]),
   ),
 
-  // A facility's own data page, linked from its sidebar: facility-level items only
-  "/facility/:facilityId/data": ({ facilityId }: { facilityId: string }) => (
-    <Redirect to={importPath("departments", facilityId)} />
-  ),
-  "/facility/:facilityId/data/import/:tab": ({
+  // A facility's own data page, linked from its Settings menu: facility-level items only
+  "/facility/:facilityId/settings/data": ({
+    facilityId,
+  }: {
+    facilityId: string;
+  }) => <Redirect to={importPath("departments", facilityId)} />,
+  "/facility/:facilityId/settings/data/import/:tab": ({
     facilityId,
     tab,
   }: {
@@ -90,7 +92,7 @@ const routes = {
     ) : (
       <Redirect to={importPath("departments", facilityId)} />
     ),
-  "/facility/:facilityId/data/export/:tab": ({
+  "/facility/:facilityId/settings/data/export/:tab": ({
     facilityId,
     tab,
   }: {

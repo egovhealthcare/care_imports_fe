@@ -17,10 +17,10 @@ import type { ExportTabId } from "@/components/pages/exports/ExportsLayout";
 import type { ImportTabId } from "@/components/pages/ImportsLayout";
 
 // Imports and exports share one prefix so one care_fe sidebar entry stays
-// highlighted on both: /admin/data for the instance, /facility/:id/data for a
-// facility's own sidebar.
+// highlighted on both: /admin/data for the instance, /facility/:id/settings/data
+// for a facility's Settings menu.
 const dataBase = (facilityId?: string) =>
-  facilityId ? `/facility/${facilityId}/data` : "/admin/data";
+  facilityId ? `/facility/${facilityId}/settings/data` : "/admin/data";
 export const importPath = (id: ImportTabId, facilityId?: string) =>
   `${dataBase(facilityId)}/import/${id}`;
 export const exportPath = (id: ExportTabId, facilityId?: string) =>
