@@ -12,7 +12,6 @@ const manifest = {
   facilitySettingsNavItems: [
     {
       id: "care_imports.facility_data",
-      section: "Data",
       name: "Import / Export",
       url: "settings/data",
       icon: React.createElement(ArrowDownUp, { className: "size-4" }),
