@@ -8,12 +8,12 @@ const manifest = {
   routes,
   extends: [],
   components: {},
-  // Facility sidebar; care_fe prefixes the url with /facility/:facilityId/
-  navItems: [
+  // Facility Settings menu; care_fe prefixes the url with /facility/:facilityId/
+  facilitySettingsNavItems: [
     {
       id: "care_imports.facility_data",
       name: "Import / Export",
-      url: "data",
+      url: "settings/data",
       icon: React.createElement(ArrowDownUp, { className: "size-4" }),
     },
   ],
